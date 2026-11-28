@@ -1,10 +1,10 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from pydantic import BaseModel, Field
-from sqlalchemy import desc, select
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Conversation, Message, UserProfile
@@ -19,9 +19,18 @@ Database = Annotated[AsyncSession, Depends(get_db_session)]
 class ConversationCreate(BaseModel):
     title: str = Field(default="New conversation", min_length=1, max_length=240)
 
+    @field_validator("title")
+    @classmethod
+    def normalize_title(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Conversation title cannot be blank")
+        return value
+
 
 class MessageCreate(BaseModel):
-    role: str = Field(default="user", pattern="^(user|assistant)$")
+    # Assistant messages must be created by trusted server-side orchestration.
+    role: Literal["user"] = "user"
     content: str = Field(min_length=1, max_length=100_000)
     model_provider: str | None = Field(default=None, max_length=80)
     model_name: str | None = Field(default=None, max_length=120)
@@ -69,7 +78,7 @@ async def list_conversations(user: CurrentUser, db: Database,
 @router.post("", status_code=status.HTTP_201_CREATED)
 async def create_conversation(payload: ConversationCreate, user: CurrentUser, db: Database):
     await _ensure_profile(db, user)
-    item = Conversation(user_id=user["uid"], title=payload.title.strip())
+    item = Conversation(user_id=user["uid"], title=payload.title)
     db.add(item)
     await db.commit()
     await db.refresh(item)
@@ -92,6 +101,8 @@ async def append_message(conversation_id: UUID, payload: MessageCreate,
     message = Message(conversation_id=item.id, user_id=user["uid"], role=payload.role,
                       content=payload.content, model_provider=payload.model_provider,
                       model_name=payload.model_name)
+    # Keep conversation ordering and cursor pagination aligned with latest activity.
+    item.updated_at = func.now()
     db.add(message)
     await db.commit()
     await db.refresh(message)
