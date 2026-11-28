@@ -49,10 +49,10 @@ jobs:
         run: |
           if [ -n "$FIREBASE_ANDROID_GOOGLE_SERVICES_JSON_BASE64" ]; then
             echo "$FIREBASE_ANDROID_GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > /tmp/google-services.json
-            python -c 'import json; d=json.load(open("/tmp/google-services.json")); p=d["client"][0]["client_info"]["android_client_info"]["package_name"]; assert p=="com.jpai.platform", f"Firebase package mismatch: {p}"'
+            python -c 'import json; d=json.load(open("/tmp/google-services.json")); p=d["client"][0]["client_info"]["android_client_info"]["package_name"]; project=d["project_info"]["project_id"]; assert p=="com.jpai.platform", f"Firebase package mismatch: {p}"; assert project=="jopearl-ai", f"Unexpected Firebase project: {project}"'
             echo "JOPEARL_FIREBASE_ANDROID=true" >> "$GITHUB_ENV"
             echo "FIREBASE_ANDROID_CONFIGURED=true" >> "$GITHUB_ENV"
-            echo "Firebase Android configuration validated for com.jpai.platform."
+            echo "Validated Jopearl AI Firebase project and Android package."
           else
             echo "FIREBASE_ANDROID_CONFIGURED=false" >> "$GITHUB_ENV"
             echo "::warning::Firebase Gradle integration is skipped because FIREBASE_ANDROID_GOOGLE_SERVICES_JSON_BASE64 is not configured."
