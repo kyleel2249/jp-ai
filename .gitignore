@@ -12,3 +12,6 @@ __pycache__/
 !.env.example
 .terraform/
 *.tfstate*
+apps/android/android/.gradle/
+apps/android/android/build/
+apps/android/android/app/build/
