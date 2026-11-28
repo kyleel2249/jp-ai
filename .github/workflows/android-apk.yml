@@ -46,9 +46,12 @@ jobs:
       - name: Configure Firebase Android credentials
         env:
           FIREBASE_ANDROID_GOOGLE_SERVICES_JSON: ${{ secrets.FIREBASE_ANDROID_GOOGLE_SERVICES_JSON }}
+          FIREBASE_ANDROID_GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.FIREBASE_ANDROID_GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
           if [ -n "$FIREBASE_ANDROID_GOOGLE_SERVICES_JSON" ]; then
             printf '%s' "$FIREBASE_ANDROID_GOOGLE_SERVICES_JSON" > /tmp/google-services.json
+          elif [ -n "$FIREBASE_ANDROID_GOOGLE_SERVICES_JSON_BASE64" ]; then
+            printf '%s' "$FIREBASE_ANDROID_GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > /tmp/google-services.json
             python -c 'import json; d=json.load(open("/tmp/google-services.json")); clients=d.get("client", []); matches=[x for x in clients if x.get("client_info", {}).get("android_client_info", {}).get("package_name")=="com.jpai.platform"]; project=d.get("project_info", {}).get("project_id"); assert project=="jopearl-ai", f"Unexpected Firebase project: {project}"; assert matches, "Firebase Android app com.jpai.platform is missing from google-services.json"'
             echo "JOPEARL_FIREBASE_ANDROID=true" >> "$GITHUB_ENV"
             echo "FIREBASE_ANDROID_CONFIGURED=true" >> "$GITHUB_ENV"
