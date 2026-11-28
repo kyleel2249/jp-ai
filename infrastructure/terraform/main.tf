@@ -108,7 +108,9 @@ resource "google_storage_bucket" "uploads" {
 resource "google_secret_manager_secret" "app_secrets" {
   for_each = toset(["DATABASE_URL", "REDIS_URL", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GOOGLE_AI_API_KEY"])
   secret_id = lower(replace(each.value, "_", "-"))
-  replication { auto {} }
+  replication {
+    auto {}
+  }
   labels = local.labels
 }
 
