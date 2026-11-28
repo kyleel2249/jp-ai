@@ -1,4 +1,4 @@
-name: Infrastructure CI
+name: Infrastructure Policy CI
 on:
   push:
     branches: [main]
@@ -13,19 +13,19 @@ on:
 permissions:
   contents: read
 jobs:
-  terraform:
+  zero-billing-policy:
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: infrastructure/terraform
     steps:
       - uses: actions/checkout@v4
-      - uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: "1.9.8"
-      - name: Check Terraform formatting
-        run: terraform fmt -recursive
-      - name: Initialise providers without backend
-        run: terraform init -backend=false -input=false
-      - name: Validate Terraform configuration
-        run: terraform validate -no-color
+      - name: Block executable cloud provisioning
+        run: |
+          if find . -type f -name '*.tf' -print -quit | grep -q .; then
+            echo "::error::Executable Terraform is prohibited by Jopearl AI's strict $0 policy."
+            exit 1
+          fi
+          test -s README.md
+          grep -q "DO NOT APPLY" README.md
+          echo "Verified: no executable Terraform resources are present."
