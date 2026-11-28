@@ -41,8 +41,9 @@ Artifacts are retained for 30 days. The APK is debug-signed for development/test
 1. Copy `.env.example` to `.env` and adjust local values.
 2. Start dependencies: `docker compose -f infrastructure/docker-compose.yml up -d`.
 3. Install: `pip install -e "backend[dev]"`.
-4. Run: `uvicorn app.main:app --app-dir backend --reload`.
-5. Health check: `http://localhost:8000/health`.
+4. Apply the initial database schema: `alembic -c backend/alembic.ini upgrade head`.
+5. Run: `uvicorn app.main:app --app-dir backend --reload`.
+6. Check liveness at `http://localhost:8000/health` and dependency readiness at `http://localhost:8000/ready`.
 
 ## Android quick start
 
