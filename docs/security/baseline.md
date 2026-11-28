@@ -8,3 +8,9 @@
 - Treat retrieved content and tool output as untrusted input.
 - Production requires TLS, managed secrets, encrypted backups, restore drills and security review.
 - The checked-in local database password is disposable-development-only and must never be reused in hosted environments.
+
+## Dependency advisory assessment
+
+The Expo SDK 58 development toolchain currently reports the moderate minimatch glob-pattern resource-exhaustion advisory GHSA-g3hv-75wg-m249. Expo's maintainers have assessed this issue as affecting local development/build tooling rather than shipped app runtime. Do not force a major-version override of minimatch: it can break consumers relying on its CommonJS APIs. We pin the SDK 58-recommended @expo/fingerprint line and keep npm audit in CI, failing on high/critical findings while surfacing moderate findings for review. Reassess this exception when Expo ships a compatible patched dependency chain.
+
+Source advisory: https://github.com/isaacs/minimatch/security/advisories/GHSA-g3hv-75wg-m249

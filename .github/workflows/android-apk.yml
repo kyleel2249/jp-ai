@@ -35,6 +35,9 @@ jobs:
         working-directory: apps/android
         run: |
           if [ -f package-lock.json ]; then npm ci; else npm install; fi
+      - name: Audit dependencies (fail on high or critical)
+        working-directory: apps/android
+        run: npm audit --audit-level=high
       - name: Verify Expo package compatibility
         working-directory: apps/android
         run: npx expo install --check

@@ -3,7 +3,7 @@ import { StatusBar, SafeAreaView, StyleSheet, Text, View } from "react-native";
 export default function App() {
   return (
     <SafeAreaView style={styles.safe}>
-      <StatusBar barStyle="light-content" backgroundColor="#090B18" />
+      <StatusBar barStyle="light-content" />
       <View style={styles.content}>
         <View style={styles.mark}><Text style={styles.star}>✦</Text></View>
         <Text style={styles.eyebrow}>YOUR INTELLIGENCE, CONNECTED</Text>

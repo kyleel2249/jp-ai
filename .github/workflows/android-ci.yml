@@ -28,6 +28,8 @@ jobs:
         with:
           node-version: "22.13.0"
       - run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
+      - name: Audit dependencies (fail on high or critical)
+        run: npm audit --audit-level=high
       - run: npx expo install --check
       - run: npx tsc --noEmit
       - run: npx expo export --platform android
