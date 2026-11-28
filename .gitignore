@@ -13,3 +13,4 @@ __pycache__/
 .terraform/
 *.tfstate*
 apps/android/android/
+apps/android/google-services.json

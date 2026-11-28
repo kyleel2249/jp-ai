@@ -43,9 +43,29 @@ jobs:
       - name: TypeScript validation
         working-directory: apps/android
         run: npx tsc --noEmit
+      - name: Configure Firebase Android credentials
+        env:
+          FIREBASE_ANDROID_GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.FIREBASE_ANDROID_GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ -n "$FIREBASE_ANDROID_GOOGLE_SERVICES_JSON_BASE64" ]; then
+            echo "$FIREBASE_ANDROID_GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > /tmp/google-services.json
+            python -c 'import json; d=json.load(open("/tmp/google-services.json")); p=d["client"][0]["client_info"]["android_client_info"]["package_name"]; assert p=="com.jpai.platform", f"Firebase package mismatch: {p}"'
+            echo "JOPEARL_FIREBASE_ANDROID=true" >> "$GITHUB_ENV"
+            echo "FIREBASE_ANDROID_CONFIGURED=true" >> "$GITHUB_ENV"
+            echo "Firebase Android configuration validated for com.jpai.platform."
+          else
+            echo "FIREBASE_ANDROID_CONFIGURED=false" >> "$GITHUB_ENV"
+            echo "::warning::Firebase Gradle integration is skipped because FIREBASE_ANDROID_GOOGLE_SERVICES_JSON_BASE64 is not configured."
+          fi
       - name: Generate native Android project
         working-directory: apps/android
         run: npx expo prebuild --platform android --non-interactive --clean
+      - name: Install Firebase google-services.json
+        if: env.FIREBASE_ANDROID_CONFIGURED == 'true'
+        run: |
+          mkdir -p apps/android/android/app
+          cp /tmp/google-services.json apps/android/android/app/google-services.json
+          rm -f /tmp/google-services.json
       - name: Build self-contained release APK
         working-directory: apps/android/android
         run: ./gradlew --no-daemon --stacktrace assembleRelease
@@ -55,15 +75,11 @@ jobs:
           APK="android/app/build/outputs/apk/release/app-release.apk"
           test -s "$APK"
           unzip -l "$APK" > apk-contents.txt
-          if ! grep -Eq 'assets/index\.android\.bundle|assets/.*\.bundle' apk-contents.txt; then
+          if ! grep -Eq 'assets/index\\.android\\.bundle|assets/.*\\.bundle' apk-contents.txt; then
             echo "::error::Release APK is missing the packaged React Native JavaScript bundle."
             exit 1
           fi
-          if grep -Eq 'assets/index\.android\.bundle' apk-contents.txt; then
-            echo "Verified: index.android.bundle is packaged in the APK."
-          else
-            echo "Verified: a compiled JavaScript bundle is packaged in the APK."
-          fi
+          echo "Verified: compiled JavaScript bundle is packaged in the APK."
           file "$APK"
           du -h "$APK"
           sha256sum "$APK"

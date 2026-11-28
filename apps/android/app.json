@@ -6,6 +6,9 @@
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "scheme": "jopearlai",
+    "plugins": [
+      "./plugins/withFirebaseAndroid"
+    ],
     "android": {
       "package": "com.jpai.platform",
       "versionCode": 1,
