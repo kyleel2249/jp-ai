@@ -1,0 +1,22 @@
+from fastapi import Header, HTTPException
+from firebase_admin import auth, credentials, get_app, initialize_app
+from firebase_admin.exceptions import FirebaseError
+from app.core.config import get_settings
+
+def _app():
+    settings = get_settings()
+    try:
+        return get_app()
+    except ValueError:
+        if not settings.firebase_project_id:
+            raise RuntimeError("Firebase project is not configured")
+        return initialize_app(credentials.ApplicationDefault(), {"projectId": settings.firebase_project_id})
+
+async def require_user(authorization: str | None = Header(default=None)) -> dict:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Bearer token required")
+    try:
+        claims = auth.verify_id_token(authorization[7:].strip(), app=_app(), check_revoked=True)
+        return {"uid": claims["uid"]}
+    except (FirebaseError, ValueError, RuntimeError, KeyError) as exc:
+        raise HTTPException(status_code=401, detail="Invalid or unverifiable identity token") from exc
