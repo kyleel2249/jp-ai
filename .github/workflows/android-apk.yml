@@ -7,6 +7,10 @@ on:
       - "!apps/android/package-lock.json"
       - "!apps/android/android/app/JP-AI.apk"
       - ".github/workflows/android-apk.yml"
+  pull_request:
+    paths:
+      - "apps/android/**"
+      - ".github/workflows/android-apk.yml"
   workflow_dispatch:
 permissions:
   contents: read
@@ -52,14 +56,15 @@ jobs:
             printf '%s' "$FIREBASE_ANDROID_GOOGLE_SERVICES_JSON" > /tmp/google-services.json
           elif [ -n "$FIREBASE_ANDROID_GOOGLE_SERVICES_JSON_BASE64" ]; then
             printf '%s' "$FIREBASE_ANDROID_GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > /tmp/google-services.json
-            python -c 'import json; d=json.load(open("/tmp/google-services.json")); clients=d.get("client", []); matches=[x for x in clients if x.get("client_info", {}).get("android_client_info", {}).get("package_name")=="com.jpai.platform"]; project=d.get("project_info", {}).get("project_id"); assert project=="jopearl-ai", f"Unexpected Firebase project: {project}"; assert matches, "Firebase Android app com.jpai.platform is missing from google-services.json"'
-            echo "JOPEARL_FIREBASE_ANDROID=true" >> "$GITHUB_ENV"
-            echo "FIREBASE_ANDROID_CONFIGURED=true" >> "$GITHUB_ENV"
-            echo "Validated Jopearl AI Firebase project and Android package."
           else
             echo "FIREBASE_ANDROID_CONFIGURED=false" >> "$GITHUB_ENV"
-            echo "::warning::Firebase Gradle integration is skipped because FIREBASE_ANDROID_GOOGLE_SERVICES_JSON is not configured."
+            echo "::warning::Firebase Android config secret is missing; building without native Firebase integration."
+            exit 0
           fi
+          python -c 'import json; d=json.load(open("/tmp/google-services.json")); clients=d.get("client", []); matches=[x for x in clients if x.get("client_info", {}).get("android_client_info", {}).get("package_name")=="com.jpai.platform"]; project=d.get("project_info", {}).get("project_id"); assert project=="jopearl-ai", f"Unexpected Firebase project: {project}"; assert matches, "Firebase Android app com.jpai.platform is missing from google-services.json"'
+          echo "JOPEARL_FIREBASE_ANDROID=true" >> "$GITHUB_ENV"
+          echo "FIREBASE_ANDROID_CONFIGURED=true" >> "$GITHUB_ENV"
+          echo "Validated Jopearl AI Firebase project and Android package."
       - name: Generate native Android project
         working-directory: apps/android
         run: npx expo prebuild --platform android --non-interactive --clean
