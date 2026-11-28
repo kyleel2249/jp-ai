@@ -9,7 +9,7 @@ on:
       - ".github/workflows/android-apk.yml"
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 concurrency:
   group: jp-ai-android-apk-main
   cancel-in-progress: false
@@ -20,21 +20,21 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "22.13.0"
+          cache: npm
+          cache-dependency-path: apps/android/package-lock.json
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
       - name: Install JavaScript dependencies
         working-directory: apps/android
-        run: |
-          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+        run: npm ci
       - name: Audit dependencies (fail on high or critical)
         working-directory: apps/android
         run: npm audit --audit-level=high
@@ -46,35 +46,32 @@ jobs:
         run: npx tsc --noEmit
       - name: Generate native Android project
         working-directory: apps/android
-        run: npx expo prebuild --platform android --non-interactive
-      - name: Build installable debug APK
+        run: npx expo prebuild --platform android --non-interactive --clean
+      - name: Build self-contained release APK
         working-directory: apps/android/android
-        run: ./gradlew --no-daemon --stacktrace assembleDebug
-      - name: Place and verify APK
+        run: ./gradlew --no-daemon --stacktrace assembleRelease
+      - name: Verify APK includes offline JavaScript bundle
         working-directory: apps/android
         run: |
-          mkdir -p android/app
-          cp android/app/build/outputs/apk/debug/app-debug.apk android/app/JP-AI.apk
-          test -s android/app/JP-AI.apk
-          file android/app/JP-AI.apk
-          du -h android/app/JP-AI.apk
-          sha256sum android/app/JP-AI.apk
+          APK="android/app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          unzip -l "$APK" > apk-contents.txt
+          if ! grep -Eq 'assets/index\.android\.bundle|assets/.*\.bundle' apk-contents.txt; then
+            echo "::error::Release APK is missing the packaged React Native JavaScript bundle."
+            exit 1
+          fi
+          if grep -Eq 'assets/index\.android\.bundle' apk-contents.txt; then
+            echo "Verified: index.android.bundle is packaged in the APK."
+          else
+            echo "Verified: a compiled JavaScript bundle is packaged in the APK."
+          fi
+          file "$APK"
+          du -h "$APK"
+          sha256sum "$APK"
       - name: Upload installable APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: JP-AI-Android-APK
-          path: apps/android/android/app/JP-AI.apk
+          path: apps/android/android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
-      - name: Commit dependency lockfile
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add apps/android/package-lock.json
-          if git diff --cached --quiet; then
-            echo "Dependency lockfile is already current."
-          else
-            git commit -m "Update JP AI Android dependency lockfile"
-            git pull --rebase origin main
-            git push origin HEAD:main
-          fi
