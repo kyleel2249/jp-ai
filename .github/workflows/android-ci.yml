@@ -1,0 +1,33 @@
+name: Android App CI
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/android/**"
+      - "!apps/android/package-lock.json"
+      - "!apps/android/android/app/JP-AI.apk"
+      - ".github/workflows/android-ci.yml"
+  pull_request:
+    paths:
+      - "apps/android/**"
+      - "!apps/android/package-lock.json"
+      - "!apps/android/android/app/JP-AI.apk"
+      - ".github/workflows/android-ci.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.13.0"
+      - run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
+      - run: npx expo install --check
+      - run: npx tsc --noEmit
+      - run: npx expo export --platform android

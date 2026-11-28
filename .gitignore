@@ -1,0 +1,17 @@
+node_modules/
+.expo/
+dist/
+coverage/
+.pytest_cache/
+.ruff_cache/
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.env.*
+!.env.example
+.terraform/
+*.tfstate*
+apps/android/android/.gradle/
+apps/android/android/build/
+apps/android/android/app/build/
