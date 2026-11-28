@@ -1,4 +1,5 @@
 name: Build Android APK
+# Generates the native launcher icon and splash assets from the shared Jopearl AI SVG.
 on:
   push:
     branches: [main]
