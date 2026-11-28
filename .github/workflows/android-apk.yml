@@ -50,21 +50,30 @@ jobs:
       - name: Build installable debug APK
         working-directory: apps/android/android
         run: ./gradlew --no-daemon --stacktrace assembleDebug
-      - name: Place APK in Android app folder
+      - name: Place and verify APK
         working-directory: apps/android
         run: |
           mkdir -p android/app
           cp android/app/build/outputs/apk/debug/app-debug.apk android/app/JP-AI.apk
           test -s android/app/JP-AI.apk
           file android/app/JP-AI.apk
-      - name: Commit APK and dependency lockfile
+          du -h android/app/JP-AI.apk
+          sha256sum android/app/JP-AI.apk
+      - name: Upload installable APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: JP-AI-Android-APK
+          path: apps/android/android/app/JP-AI.apk
+          if-no-files-found: error
+          retention-days: 30
+      - name: Commit dependency lockfile
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add apps/android/package-lock.json apps/android/android/app/JP-AI.apk
+          git add apps/android/package-lock.json
           if git diff --cached --quiet; then
-            echo "APK and lockfile are already current."
+            echo "Dependency lockfile is already current."
           else
-            git commit -m "Build and publish JP AI Android APK"
+            git commit -m "Update JP AI Android dependency lockfile"
             git push origin HEAD:main
           fi
