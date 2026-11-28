@@ -165,15 +165,6 @@ resource "google_sql_database" "app" {
   name     = "jopearl"
   instance = google_sql_database_instance.postgres.name
 }
-resource "google_sql_user" "app" {
-  name     = "jopearl_app"
-  instance = google_sql_database_instance.postgres.name
-  password = "REPLACE_WITH_SECRET_MANAGER_MANAGED_PASSWORD"
-  lifecycle {
-    ignore_changes = [password]
-  }
-}
-
 resource "google_redis_instance" "cache" {
   name               = "jopearl-redis"
   tier               = "BASIC"
@@ -240,4 +231,14 @@ resource "google_cloud_run_v2_service" "api" {
     google_sql_database.app,
     google_redis_instance.cache
   ]
+}
+
+# The API validates Firebase ID tokens itself; public Cloud Run invocation is
+# required for mobile clients to reach the authenticated API endpoints.
+resource "google_cloud_run_v2_service_iam_member" "public_api" {
+  project  = var.project_id
+  location = google_cloud_run_v2_service.api.location
+  name     = google_cloud_run_v2_service.api.name
+  role     = "roles/run.invoker"
+  member   = "allUsers"
 }
