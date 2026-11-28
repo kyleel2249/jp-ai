@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from app.api.conversations import MessageCreate
+from app.api.conversations import ConversationCreate, MessageCreate
 from app.main import app
 from app.security.auth import require_user
 
@@ -32,8 +32,8 @@ def test_conversation_detail_requires_authentication():
     assert response.status_code == 401
 
 
-@pytest.mark.parametrize("role", ["system", "tool", "admin"])
-def test_message_payload_rejects_privileged_roles(role):
+@pytest.mark.parametrize("role", ["assistant", "system", "tool", "admin"])
+def test_message_payload_rejects_non_user_roles(role):
     with pytest.raises(ValidationError):
         MessageCreate(role=role, content="attempt")
 
@@ -43,3 +43,13 @@ def test_message_payload_rejects_empty_and_oversized_content():
         MessageCreate(content="")
     with pytest.raises(ValidationError):
         MessageCreate(content="x" * 100_001)
+
+
+def test_conversation_title_is_trimmed_and_blank_titles_are_rejected():
+    assert ConversationCreate(title="  Research plan  ").title == "Research plan"
+    with pytest.raises(ValidationError):
+        ConversationCreate(title="   ")
+
+
+def test_message_payload_defaults_to_user_role():
+    assert MessageCreate(content="Hello").role == "user"
