@@ -1,0 +1,46 @@
+from uuid import uuid4
+
+import pytest
+from fastapi import HTTPException
+from fastapi.testclient import TestClient
+from pydantic import ValidationError
+
+from app.api.conversations import MessageCreate
+from app.main import app
+from app.security.auth import require_user
+
+client = TestClient(app)
+
+
+def test_conversation_routes_require_authentication():
+    assert client.get("/api/v1/conversations").status_code == 401
+    assert client.post("/api/v1/conversations", json={}).status_code == 401
+
+
+def test_conversation_create_validates_title():
+    app.dependency_overrides[require_user] = lambda: {
+        "uid": "test-user", "email": "test@example.com", "email_verified": True
+    }
+    try:
+        response = client.post("/api/v1/conversations", json={"title": ""})
+        assert response.status_code == 422
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_conversation_detail_requires_authentication():
+    response = client.get(f"/api/v1/conversations/{uuid4()}")
+    assert response.status_code == 401
+
+
+@pytest.mark.parametrize("role", ["system", "tool", "admin"])
+def test_message_payload_rejects_privileged_roles(role):
+    with pytest.raises(ValidationError):
+        MessageCreate(role=role, content="attempt")
+
+
+def test_message_payload_rejects_empty_and_oversized_content():
+    with pytest.raises(ValidationError):
+        MessageCreate(content="")
+    with pytest.raises(ValidationError):
+        MessageCreate(content="x" * 100_001)
