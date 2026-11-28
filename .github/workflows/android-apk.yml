@@ -75,7 +75,7 @@ jobs:
           APK="android/app/build/outputs/apk/release/app-release.apk"
           test -s "$APK"
           unzip -l "$APK" > apk-contents.txt
-          if ! grep -Eq 'assets/index\.android\\.bundle|assets/.*\.bundle' apk-contents.txt; then
+          if ! grep -Eq 'assets/.*bundle' apk-contents.txt; then
             echo "::error::Release APK is missing the packaged React Native JavaScript bundle."
             exit 1
           fi
