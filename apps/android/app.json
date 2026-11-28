@@ -15,6 +15,9 @@
       "adaptiveIcon": {
         "backgroundColor": "#090B18"
       }
+    },
+    "web": {
+      "favicon": "./assets/favicon.svg"
     }
   }
 }
