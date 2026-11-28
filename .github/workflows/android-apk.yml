@@ -38,6 +38,20 @@ jobs:
       - name: Install JavaScript dependencies
         working-directory: apps/android
         run: npm ci
+      - name: Install Expo splash-screen config plugin
+        working-directory: apps/android
+        run: npm install --no-save --ignore-scripts expo-splash-screen@~58.0.11
+      - name: Generate Android icon and splash PNG assets
+        working-directory: apps/android
+        run: |
+          python -m pip install --disable-pip-version-check --quiet CairoSVG==2.7.1
+          python - <<'PY'
+          import cairosvg
+          cairosvg.svg2png(url="assets/favicon.svg", write_to="assets/jopearl-icon.png", output_width=1024, output_height=1024)
+          cairosvg.svg2png(url="assets/favicon.svg", write_to="assets/jopearl-splash.png", output_width=512, output_height=512)
+          PY
+          test -s assets/jopearl-icon.png
+          test -s assets/jopearl-splash.png
       - name: Audit dependencies (fail on high or critical)
         working-directory: apps/android
         run: npm audit --audit-level=high
@@ -65,17 +79,6 @@ jobs:
           echo "JOPEARL_FIREBASE_ANDROID=true" >> "$GITHUB_ENV"
           echo "FIREBASE_ANDROID_CONFIGURED=true" >> "$GITHUB_ENV"
           echo "Validated Jopearl AI Firebase project and Android package."
-      - name: Generate Android icon and splash PNG assets
-        working-directory: apps/android
-        run: |
-          python -m pip install --disable-pip-version-check --quiet CairoSVG==2.7.1
-          python - <<'PY'
-          import cairosvg
-          cairosvg.svg2png(url="assets/favicon.svg", write_to="assets/jopearl-icon.png", output_width=1024, output_height=1024)
-          cairosvg.svg2png(url="assets/favicon.svg", write_to="assets/jopearl-splash.png", output_width=512, output_height=512)
-          PY
-          test -s assets/jopearl-icon.png
-          test -s assets/jopearl-splash.png
       - name: Generate native Android project
         working-directory: apps/android
         run: npx expo prebuild --platform android --non-interactive --clean
