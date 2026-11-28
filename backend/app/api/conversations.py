@@ -5,6 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import desc, func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Conversation, Message, UserProfile
@@ -48,12 +49,14 @@ def _message(item: Message) -> dict:
 
 
 async def _ensure_profile(db: AsyncSession, user: dict) -> None:
-    profile = await db.get(UserProfile, user["uid"])
-    if profile is None:
-        db.add(UserProfile(id=user["uid"], email=user.get("email")))
-    else:
-        profile.email = user.get("email")
-
+    # A database upsert avoids duplicate-profile races on simultaneous first requests.
+    statement = pg_insert(UserProfile).values(
+        id=user["uid"], email=user.get("email")
+    ).on_conflict_do_update(
+        index_elements=[UserProfile.id],
+        set_={"email": user.get("email")},
+    )
+    await db.execute(statement)
 
 async def _owned_conversation(db: AsyncSession, conversation_id: UUID, user_id: str):
     result = await db.execute(select(Conversation).where(
