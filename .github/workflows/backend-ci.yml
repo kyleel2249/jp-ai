@@ -11,6 +11,32 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: jpai
+          POSTGRES_USER: jpai
+          POSTGRES_PASSWORD: jpai_dev_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U jpai -d jpai"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql+asyncpg://jpai:jpai_dev_only@localhost:5432/jpai
+      REDIS_URL: redis://localhost:6379/0
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -20,6 +46,10 @@ jobs:
           cache-dependency-path: backend/pyproject.toml
       - run: pip install -e "backend[dev]"
       - run: ruff check backend
+      - name: Apply database migrations
+        run: alembic -c backend/alembic.ini upgrade head
+      - name: Verify database migration state
+        run: alembic -c backend/alembic.ini current
       - run: pytest backend/tests
-      - name: Validate Alembic migration configuration
-        run: alembic -c backend/alembic.ini heads
+      - name: Validate backend container build
+        run: docker build -f backend/Dockerfile .

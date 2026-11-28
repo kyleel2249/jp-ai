@@ -19,8 +19,9 @@ def test_health_is_live_without_external_services():
     assert response.headers.get("X-Request-ID")
 
 
-def test_readiness_fails_closed_when_database_is_not_configured():
-    response = client.get("/ready")
+def test_readiness_fails_closed_when_database_is_unavailable():
+    with patch("app.main.database_is_ready", return_value=False):
+        response = client.get("/ready")
     assert response.status_code == 503
     assert response.json()["detail"]["checks"]["database"] == "unavailable"
 
