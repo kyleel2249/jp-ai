@@ -17,5 +17,8 @@
   "devDependencies": {
     "@types/react": "^19.2.0",
     "typescript": "~6.0.3"
+  },
+  "overrides": {
+    "@expo/fingerprint": "~0.22.0"
   }
 }
