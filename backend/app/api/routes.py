@@ -2,15 +2,14 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends
 
+from app.api.conversations import router as conversations_router
 from app.security.auth import require_user
 
 router = APIRouter()
+router.include_router(conversations_router)
 
 
 @router.get("/me")
 async def me(user: Annotated[dict, Depends(require_user)]) -> dict:
-    return {
-        "user_id": user["uid"],
-        "email": user.get("email"),
-        "email_verified": user.get("email_verified", False),
-    }
+    return {"user_id": user["uid"], "email": user.get("email"),
+            "email_verified": user.get("email_verified", False)}
