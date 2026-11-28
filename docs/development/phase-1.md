@@ -5,24 +5,35 @@
 - Expo / React Native TypeScript Android shell (Expo SDK 58).
 - FastAPI service with liveness and dependency readiness endpoints.
 - Firebase ID-token verification with fail-closed protected identity endpoint.
-- Async SQLAlchemy persistence foundation and Alembic migration.
-- PostgreSQL/pgvector schema for user profiles, conversations, messages, attachments, memories, agent executions, tool permissions, audit events and idempotency keys.
-- Redis connection/readiness foundation and persistent local Compose services.
-- Request correlation IDs and configurable, explicit CORS allowlist.
-- Backend and Android validation workflows.
-- Cloud Android debug-APK build workflow; downloadable APK is a GitHub Actions artifact.
+- Async SQLAlchemy persistence foundation and Alembic schema migration.
+- PostgreSQL/pgvector models for profiles, conversations, messages, attachments, memories, agent executions, tool permissions, audit events and idempotency keys.
+- Redis connection/readiness foundation and local-only Compose services.
+- Request correlation IDs and configurable CORS allowlist.
+- Backend, Android and strict zero-billing policy CI workflows.
+- Cloud Android release-variant APK workflow with packaged JavaScript bundle verification.
+- Jopearl AI web favicon, Android launcher icon and native splash-screen configuration.
 
-## External setup still required
-- Create a dedicated Firebase project and enable chosen Authentication providers.
-- Configure backend workload identity / application credentials.
-- Deploy managed PostgreSQL with pgvector, Redis, object storage and API runtime.
-- Add provider credentials to a managed secret store.
-- Configure production signing key and release process.
-- Install and verify the debug APK on a physical Android device.
+## Not implemented yet
+- Android sign-up, sign-in, sign-out and password-reset screens.
+- Persistent Firebase session and secure ID-token handoff to the API.
+- Android conversation history and backend synchronisation.
+- Hosted API/database: no provider has been approved or provisioned under the no-card/no-billing policy.
+- Model gateway, hosted model integrations, agent runtime, memory retrieval, tools, multimodal workflows and user workspace.
+- Production upload signing and physical-device installation verification.
 
-## Operational notes
-- Run migrations from the repository root with `alembic -c backend/alembic.ini upgrade head` after setting `DATABASE_URL`.
-- Local dependencies: `docker compose -f infrastructure/docker-compose.yml up -d`.
-- The sample database password is disposable local-development-only.
-- `/health` is liveness; `/ready` fails closed if the database is unavailable or configured Redis cannot be reached.
-- Debug APK is not a production-signed release. External setup and production readiness are not marked complete until configured and tested.
+## Free-tier and deployment policy
+- Keep Firebase on Spark and use Email/Password only initially. Never enable phone/SMS.
+- Never attach Google Cloud billing or provision Cloud Run, Cloud SQL, Memorystore, Secret Manager, Artifact Registry or paid storage.
+- Do not apply Terraform. Its executable resource definitions have been removed; CI prevents their reintroduction.
+- A free hosting/database service may be added only after official provider terms prove no card requirement, no paid overages or automatic upgrade, explicit retention, safe quota exhaustion and export/backup options.
+- Until compliant hosting exists, do not configure an invented API URL or claim remote conversation persistence is live.
+
+## Local development
+1. Copy .env.example to .env and adjust local values.
+2. Start disposable local dependencies: docker compose -f infrastructure/docker-compose.yml up -d.
+3. Install backend dependencies: pip install -e "backend[dev]".
+4. Apply schema: alembic -c backend/alembic.ini upgrade head.
+5. Run API: uvicorn app.main:app --app-dir backend --reload.
+6. Check liveness at http://localhost:8000/health and readiness at http://localhost:8000/ready.
+
+The checked-in Compose database password is disposable local-development-only. The generated Android release APK is test-installable, not a production-signed release.
