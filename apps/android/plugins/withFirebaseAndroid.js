@@ -9,18 +9,18 @@ const FIREBASE_AUTH = 'implementation("com.google.firebase:firebase-auth")';
 
 function addToPlugins(contents, line) {
   if (contents.includes(line)) return contents;
-  const match = contents.match(/plugins\\s*\\{[\\s\\S]*?\\n\\}/);
+  const match = contents.match(/plugins\s*\{[\s\S]*?\n\}/);
   if (!match) throw new Error("Could not find Gradle plugins block for Firebase configuration.");
-  return contents.replace(match[0], match[0].replace(/\\n\\}/, `\\n    ${line}\\n}`));
+  return contents.replace(match[0], match[0].replace(/\n\}/, "\n    " + line + "\n}"));
 }
 
 function addFirebaseDependencies(contents) {
   let result = contents;
   for (const dependency of [FIREBASE_BOM, FIREBASE_AUTH]) {
     if (result.includes(dependency)) continue;
-    const match = result.match(/dependencies\\s*\\{[\\s\\S]*?\\n\\}/);
+    const match = result.match(/dependencies\s*\{[\s\S]*?\n\}/);
     if (!match) throw new Error("Could not find app Gradle dependencies block for Firebase SDK.");
-    result = result.replace(match[0], match[0].replace(/\\n\\}/, `\\n    ${dependency}\\n}`));
+    result = result.replace(match[0], match[0].replace(/\n\}/, "\n    " + dependency + "\n}"));
   }
   return result;
 }
