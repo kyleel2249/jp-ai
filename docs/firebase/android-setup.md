@@ -19,7 +19,7 @@ The repository intentionally does not commit `google-services.json`. Add it as a
 2. Open **Settings → Secrets and variables → Actions**.
 3. Select **New repository secret**.
 4. Set the name to `FIREBASE_ANDROID_GOOGLE_SERVICES_JSON`.
-5. On Android, open a trusted Base64 encoder, paste the complete contents of the downloaded `google-services.json` file into the secret (including its JSON braces). GitHub Actions repository secrets support multiline values; no Base64 conversion is needed.
+5. On Android, open the downloaded `google-services.json` file in a text viewer, copy its complete contents (including the opening and closing braces), and paste that raw JSON into the secret value. GitHub Actions repository secrets support multiline values; do not Base64-encode it.
 6. Save the secret.
 
 Do not commit the JSON file, paste it into source code, or add it to an ordinary workflow variable. The API key inside this file is a Firebase client key, not a server credential; restrict its Google Cloud API key usage to the intended Android app and APIs.
