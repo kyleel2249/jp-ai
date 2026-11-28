@@ -1,7 +1,7 @@
 # Phase 1 — foundation
 
 ## Implemented in the repository
-- Public GitHub monorepo and project identity.
+- Public GitHub monorepo and Jopearl AI product identity.
 - Expo / React Native TypeScript Android shell (Expo SDK 58).
 - FastAPI service with liveness and dependency readiness endpoints.
 - Firebase ID-token verification with fail-closed protected identity endpoint.

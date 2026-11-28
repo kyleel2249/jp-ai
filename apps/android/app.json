@@ -1,15 +1,17 @@
 {
   "expo": {
-    "name": "JP AI",
-    "slug": "jp-ai",
+    "name": "Jopearl AI",
+    "slug": "jopearl-ai",
     "version": "0.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
-    "scheme": "jpai",
+    "scheme": "jopearlai",
     "android": {
       "package": "com.jpai.platform",
       "versionCode": 1,
-      "adaptiveIcon": { "backgroundColor": "#090B18" }
+      "adaptiveIcon": {
+        "backgroundColor": "#090B18"
+      }
     }
   }
 }

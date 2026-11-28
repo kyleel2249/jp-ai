@@ -70,7 +70,7 @@ jobs:
       - name: Upload installable APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: JP-AI-Android-APK
+          name: Jopearl-AI-Android-APK
           path: apps/android/android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30

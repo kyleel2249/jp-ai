@@ -1,4 +1,4 @@
-# JP AI architecture
+# Jopearl AI architecture
 
 Android client → authenticated API → context and memory retrieval → chief orchestrator → model routing and/or specialist agents → approved tools → response synthesis and verification → persistence and audit → client.
 

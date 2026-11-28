@@ -1,10 +1,10 @@
-# JP AI
+# Jopearl AI
 
-**JP AI — Independent Advanced Hybrid Artificial Intelligence Platform**
+**Jopearl AI — Independent Advanced Hybrid Artificial Intelligence Platform**
 
 One intelligent platform. Multiple models. Multiple specialised agents. One unified intelligence system.
 
-JP AI is an independent, Android-first AI ecosystem. It will combine multiple model providers with a model-independent orchestration layer, specialised agents, user-controlled memory, multimodal capabilities and carefully permissioned tools.
+Jopearl AI is an independent, Android-first AI ecosystem. It will combine multiple model providers with a model-independent orchestration layer, specialised agents, user-controlled memory, multimodal capabilities and carefully permissioned tools.
 
 ## Architecture
 
@@ -33,7 +33,7 @@ To download on Android:
 
 1. Open the repository's [Actions page](https://github.com/kyleel2249/jp-ai/actions/workflows/android-apk.yml).
 2. Open the latest successful **Build Android APK** run.
-3. Find **Artifacts** at the bottom of the run summary and download **JP-AI-Android-APK**.
+3. Find **Artifacts** at the bottom of the run summary and download **Jopearl-AI-Android-APK**.
 4. Extract the ZIP and install the APK.
 
 Artifacts are retained for 30 days. This workflow currently uses the generated Android debug signing key for installable testing. It is **not a production signing identity**. Production signing requires a protected upload keystore and passwords supplied through GitHub Actions secrets; never commit these credentials. The APK is not committed to Git, keeping generated binaries and repeated builds out of repository history.
