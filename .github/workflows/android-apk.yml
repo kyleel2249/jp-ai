@@ -49,7 +49,7 @@ jobs:
         run: |
           if [ -n "$FIREBASE_ANDROID_GOOGLE_SERVICES_JSON" ]; then
             printf '%s' "$FIREBASE_ANDROID_GOOGLE_SERVICES_JSON" > /tmp/google-services.json
-            python -c 'import json; d=json.load(open("/tmp/google-services.json")); p=d["client"][0]["client_info"]["android_client_info"]["package_name"]; project=d["project_info"]["project_id"]; assert p=="com.jpai.platform", f"Firebase package mismatch: {p}"; assert project=="jopearl-ai", f"Unexpected Firebase project: {project}"'
+            python -c 'import json; d=json.load(open("/tmp/google-services.json")); clients=d.get("client", []); matches=[x for x in clients if x.get("client_info", {}).get("android_client_info", {}).get("package_name")=="com.jpai.platform"]; project=d.get("project_info", {}).get("project_id"); assert project=="jopearl-ai", f"Unexpected Firebase project: {project}"; assert matches, "Firebase Android app com.jpai.platform is missing from google-services.json"'
             echo "JOPEARL_FIREBASE_ANDROID=true" >> "$GITHUB_ENV"
             echo "FIREBASE_ANDROID_CONFIGURED=true" >> "$GITHUB_ENV"
             echo "Validated Jopearl AI Firebase project and Android package."
