@@ -73,7 +73,7 @@ jobs:
             printf '%s' "$FIREBASE_ANDROID_GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > /tmp/google-services.json
           else
             echo "FIREBASE_ANDROID_CONFIGURED=false" >> "$GITHUB_ENV"
-            echo "::warning::Firebase Android config secret is missing; building without native Firebase integration."
+            echo "::warning::Firebase Android config secret is missing; building without Firebase Authentication client configuration."
             exit 0
           fi
           python - <<'PY'
@@ -120,8 +120,7 @@ jobs:
           fi
           echo "Verified: compiled JavaScript bundle is packaged in the APK."
           if [ "$FIREBASE_ANDROID_CONFIGURED" = "true" ]; then
-            grep -q 'com.google.firebase' apk-contents.txt || true
-            echo "Firebase client configuration was validated and supplied to the JS bundle build."
+            echo "Firebase client configuration was validated and supplied to the JavaScript bundle build."
           fi
           file "$APK"
           du -h "$APK"
