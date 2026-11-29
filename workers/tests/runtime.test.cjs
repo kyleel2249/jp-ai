@@ -243,3 +243,14 @@ test("JP-Alpha orderflow tool returns bounded public Binance analytics and marke
   assert.equal(result.market_impact.buy.fully_filled,true);
  }finally{global.fetch=original;}
 });
+
+test("isolated sandbox rejects more than three private file mounts",async()=>{
+ const ids=["11111111-1111-4111-8111-111111111111","22222222-2222-4222-8222-222222222222","33333333-3333-4333-8333-333333333333","44444444-4444-4444-8444-444444444444"];
+ const response=await handleRuntimeApi(new Request("https://worker.test/api/v1/runtime/sandbox/execute",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({language:"python",code:"print(1)",file_ids:ids})}),{DB:db()},{sub:"user-1"},new Headers());
+ assert.equal(response.status,422);assert.equal((await response.json()).detail,"sandbox_file_limit");
+});
+test("isolated sandbox rejects private file mounts owned by another user",async()=>{
+ const database={prepare(sql){return {bind(){return this;},async first(){assert.match(sql,/file_assets WHERE id=\? AND user_id=\?/);return null;}}}};
+ const response=await handleRuntimeApi(new Request("https://worker.test/api/v1/runtime/sandbox/execute",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({language:"javascript",code:"files",file_ids:["11111111-1111-4111-8111-111111111111"]})}),{DB:database},{sub:"user-2"},new Headers());
+ assert.equal(response.status,422);assert.equal((await response.json()).detail,"sandbox_file_not_found");
+});
