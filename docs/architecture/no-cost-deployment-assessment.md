@@ -4,17 +4,18 @@
 
 The current FastAPI backend must not be switched on until an HTTPS application host and durable PostgreSQL database are connected. Do not use Cloud Run, Cloud SQL or any Google Cloud service that requires a billing-enabled project under the strict $0 rule.
 
-The repository now includes a Render Blueprint (`render.yaml`) for the FastAPI Docker service. The no-card trial topology to validate is:
+The repository includes a Render Blueprint (`render.yaml`) for the FastAPI Docker service. A Neon Free PostgreSQL project has now been provisioned for Jopearl AI:
 
 - **Application host:** Render Free Web Service, using the existing Python/FastAPI Dockerfile. The container applies Alembic migrations before starting the API.
-- **Database:** Neon Free PostgreSQL, using TLS and the pooled connection string.
+- **Database:** Neon Free PostgreSQL project `jopearl-ai` in Frankfurt (`aws-eu-central-1`), project ID `jolly-dew-77682781`, database `jopearl_ai`, role `jpai_app`. The default branch is ready; application migrations have not yet run.
+- **Region alignment:** Render Blueprint now targets Frankfurt too, keeping API and database in the same region.
 - **Vault key:** Render generates `AI_CREDENTIAL_ENCRYPTION_KEY` as a 256-bit Base64 secret during Blueprint creation; do not replace it after credentials have been stored.
 - **Provider secrets:** Render environment-variable/secret settings (not APK, GitHub source, Expo public variables or chat).
 - **Android:** GitHub Actions repository variable `EXPO_PUBLIC_API_BASE_URL`, set only after HTTPS readiness checks pass.
 
 This topology is a $0-compatible evaluation/staging arrangement, **not production-grade hosting**. Render explicitly says its free instances are for testing/hobby projects and not production. Free web services sleep after 15 minutes of inactivity and take about one minute to wake. Free Render Postgres expires after 30 days, so it must not be used for Jopearl AI's durable data. Use Neon for PostgreSQL instead. Render may suspend free services for unusually high outbound traffic; provider API calls and database traffic must be monitored. See official Render limits: https://render.com/docs/free.
 
-Neon Free is $0/month and provides PostgreSQL with capped compute, storage and egress. Compute scales to zero after inactivity; quota exhaustion suspends compute until reset rather than charging free-plan overages. Current documented limits are 100 CU-hours and 1 GB storage per project, with 5 GB public network transfer. Verify the live plan in the account before relying on it: https://neon.com/docs/introduction/plans and https://neon.com/docs/introduction/limits.
+Neon Free is $0/month and provides PostgreSQL with capped compute, storage and egress. Compute scales to zero after 5 minutes of inactivity; quota exhaustion suspends compute until reset rather than charging free-plan overages. Current documented limits are 100 CU-hours and 1 GB storage per project, with 5 GB public network transfer. Verify the live plan in the account before relying on it: https://neon.com/docs/introduction/plans and https://neon.com/docs/introduction/limits.
 
 Supabase Free is an alternative unified PostgreSQL + Edge Functions platform. It includes 500 MB database, 500,000 Edge Function invocations and pauses projects after a week of inactivity. However, its free Edge Function wall-clock limit is 150 seconds; JP-Alpha's deepest multi-provider runs can exceed this. A Supabase migration would require a durable job/polling design and porting the Python FastAPI routes to Deno/TypeScript. It is not a drop-in host for the current FastAPI container. References: https://supabase.com/pricing, https://supabase.com/docs/guides/functions/limits, https://supabase.com/docs/guides/platform/free-project-pausing.
 
@@ -39,16 +40,16 @@ The backend now rejects `AI_ENABLED=true` when the encryption key is missing, ma
 
 ## Android endpoint and rebuild
 
-1. Connect the Neon service and create a free PostgreSQL project in the Singapore region if available. Copy its pooled connection string; do not share it in chat.
-2. In Render, create a Blueprint from this repository's `render.yaml`. Select the Free plan. Supply the Neon pooled connection string for `DATABASE_URL`; Render generates the encryption key. Do not add a payment method or select a paid plan.
-3. Confirm the backend returns `GET /health` over HTTPS and `GET /ready` returns ready with PostgreSQL connected.
+1. The Neon Free PostgreSQL project is already provisioned in Frankfurt. Retrieve its pooled connection string from Neon and add it as Render's private `DATABASE_URL` environment variable. Do not share the connection string in chat or commit it.
+2. Connect the Render account and create a Blueprint deployment from this repository's `render.yaml`. Confirm the Frankfurt region and Free plan. Render generates the encryption key. Do not add a payment method or select a paid plan.
+3. Confirm the backend returns `GET /health` over HTTPS and `GET /ready` returns ready with PostgreSQL connected. The container runs Alembic migrations before API startup.
 4. Test Firebase ID-token verification, per-user conversation ownership and provider-key encryption.
 5. Add a provider key in Jopearl AI's authenticated Provider settings. Keep `AI_ENABLED=false` until that key is stored and a real provider request is validated; then switch `AI_ENABLED=true` in Render's private Environment settings.
 6. Add repository variable `EXPO_PUBLIC_API_BASE_URL` in GitHub → Settings → Secrets and variables → Actions → Variables. Its value is the HTTPS API origin (for example, `https://your-service.example.com`, without a trailing API path).
 7. Re-run **Build Android APK** via Actions → workflow → Run workflow, or push an Android app change.
 8. Install the artifact on the physical Android phone and verify sign-in, chat persistence, provider status, JP-Alpha Fast/Balanced/Deep modes and failure behavior.
 
-The GitHub repository integration used for this development session is read-only for Actions secrets and repository variables. It cannot create `AI_CREDENTIAL_ENCRYPTION_KEY`, provider secrets or `EXPO_PUBLIC_API_BASE_URL` on the user's behalf. Do not paste any secret into a chat or commit it to Git.
+The GitHub repository integration used for this development session cannot create Actions secrets or repository variables. It cannot set `DATABASE_URL`, `AI_CREDENTIAL_ENCRYPTION_KEY`, provider secrets or `EXPO_PUBLIC_API_BASE_URL` on the user's behalf. Do not paste any secret into a chat or commit it to Git.
 
 ## Hard $0 controls
 
