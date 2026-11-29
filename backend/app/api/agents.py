@@ -4,6 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.ai import _complete
@@ -97,7 +98,7 @@ async def dispatch(payload: AgentDispatch, user: CurrentUser, db: Database) -> d
         execution.error_code = str((exc.detail or {}).get("code", "AI_EXECUTION_FAILED"))[:80] if isinstance(exc.detail, dict) else "AI_EXECUTION_FAILED"
         await db.commit()
         raise
-    except Exception:
+    except (SQLAlchemyError, RuntimeError, ValueError, TypeError):
         execution.status = "failed"
         execution.error_code = "AI_EXECUTION_FAILED"
         await db.commit()
