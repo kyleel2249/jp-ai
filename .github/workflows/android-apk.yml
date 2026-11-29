@@ -16,7 +16,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: jp-ai-android-apk-main
+  group: jp-ai-android-apk-main-v2
   cancel-in-progress: false
 jobs:
   build:
