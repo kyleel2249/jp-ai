@@ -212,7 +212,10 @@ export async function createUgcPlan(token:string,data:{prompt:string;format?:str
 
 export type RuntimeFile={id:string;filename:string;mime_type:string;size_bytes:number;sha256?:string;status:string;created_at?:string};
 export async function uploadRuntimeFile(token:string,data:{filename:string;mime_type:string;data_base64:string}){const r=await request<RuntimeFile&{indexed_chunks:number}>(token,"/runtime/files",{method:"POST",body:JSON.stringify(data)},120000);if(!r)throw new ApiError(503);return r;}
-export async function listRuntimeFiles(token:string){const r=await request<{items:RuntimeFile[]}>(token,"/runtime/files");return r?.items??[];}
+export async function exportRuntimeFile(token:string,data:{filename:string;mime_type:"text/plain"|"text/markdown"|"text/csv"|"application/json";content:string}){const r=await request<RuntimeFile&{indexed_chunks:number}>(token,"/runtime/files/export",{method:"POST",body:JSON.stringify(data)},120000);if(!r)throw new ApiError(503);return r;}
+export async function listRuntimeFiles(token:string){const r=await request<{items:RuntimeFile[];total_files:number;total_bytes:number}>(token,"/runtime/files");return r??{items:[],total_files:0,total_bytes:0};}
+export async function deleteRuntimeFile(token:string,id:string){return request<void>(token,"/runtime/files/"+encodeURIComponent(id),{method:"DELETE"});}
+export function runtimeFileDownloadUrl(id:string){return baseUrl+"/api/v1/runtime/files/"+encodeURIComponent(id);}
 export async function searchRuntimeFiles(token:string,query:string){const r=await request<{results:any[]}>(token,"/runtime/files/search",{method:"POST",body:JSON.stringify({query})});return r?.results??[];}
 export async function getRuntimeSkills(token:string){const r=await request<{items:{id:string;name:string;description:string;instructions:string;tools:string[];enabled:boolean}[]}>(token,"/runtime/skills");return r?.items??[];}
 export async function setRuntimeSkill(token:string,id:string,enabled:boolean){return request(token,"/runtime/skills/"+encodeURIComponent(id),{method:"PATCH",body:JSON.stringify({enabled})});}
