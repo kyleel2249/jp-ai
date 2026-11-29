@@ -4,7 +4,7 @@ import {
   SafeAreaView, ScrollView, Share, StatusBar, StyleSheet, AppState, Text, TextInput, View, Modal,
 } from "react-native";
 import { onAuthStateChanged, signIn, signUp, resetPassword, logOut, firebaseConfigured, sessionIsSaved, type SessionUser } from "./src/auth";
-import { apiConfigured, listRemoteConversations, getRemoteConversation, createRemoteConversation, appendRemoteMessage, deleteRemoteConversation, renameRemoteConversation, generateAssistantResponse, dispatchAgent, type SpecialistAgent } from "./src/api";
+import { apiConfigured, listRemoteConversations, getRemoteConversation, createRemoteConversation, appendRemoteMessage, deleteRemoteConversation, renameRemoteConversation, generateAssistantResponse, dispatchAgent, listMemories, createMemory, deleteMemory, type SpecialistAgent, type MemoryKind, type UserMemory } from "./src/api";
 import { createSyncEngine, pendingCount, type SyncApi } from "./src/sync";
 import { loadConversations, saveConversations, type LocalConversation, type LocalMessage } from "./src/storage";
 
@@ -28,6 +28,12 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [selectedAgent, setSelectedAgent] = useState<SpecialistAgent>("general");
+  const [memoryOpen, setMemoryOpen] = useState(false);
+  const [memories, setMemories] = useState<UserMemory[]>([]);
+  const [memoryDraft, setMemoryDraft] = useState("");
+  const [memoryKind, setMemoryKind] = useState<MemoryKind>("fact");
+  const [memoryLoading, setMemoryLoading] = useState(false);
+  const [memoryError, setMemoryError] = useState("");
   const [error, setError] = useState("");
   const [conversations, setConversations] = useState<LocalConversation[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -188,6 +194,43 @@ export default function App() {
     setActiveId(id); setScreen("chat");
     void runSync(id);
   };
+
+  const openMemory = async () => {
+    setMemoryOpen(true);
+    setMemoryError("");
+    if (!apiConfigured || !user) {
+      setMemoryError("Connect a backend to manage your private saved memories.");
+      return;
+    }
+    setMemoryLoading(true);
+    try { setMemories(await listMemories(await user.getIdToken())); }
+    catch { setMemoryError("Could not load saved memories. Check your connection and backend."); }
+    finally { setMemoryLoading(false); }
+  };
+
+  const saveMemory = async () => {
+    const content = memoryDraft.trim();
+    if (!content || !user || memoryLoading) return;
+    setMemoryLoading(true);
+    setMemoryError("");
+    try {
+      const item = await createMemory(await user.getIdToken(), memoryKind, content);
+      setMemories(previous => [item, ...previous]);
+      setMemoryDraft("");
+    } catch { setMemoryError("Could not save this memory. Your note has not been submitted."); }
+    finally { setMemoryLoading(false); }
+  };
+
+  const removeMemory = async (id: string) => {
+    if (!user || memoryLoading) return;
+    setMemoryLoading(true);
+    try {
+      await deleteMemory(await user.getIdToken(), id);
+      setMemories(previous => previous.filter(item => item.id !== id));
+    } catch { setMemoryError("Could not delete this memory. Please retry."); }
+    finally { setMemoryLoading(false); }
+  };
+
   const saveRename = () => {
     const id = renameId;
     const title = renameTitle.trim();
