@@ -104,7 +104,31 @@ export function newState(config:BotConfig){const b=config.starting_balance;retur
 const WINDOW=150,FUNDING=28800,MAX_GAP=3;
 export class PaperEngine {
  readonly instrument:Instrument;readonly config:BotConfig;readonly interval:number;state:ReturnType<typeof newState>;closed:any[]=[];
- constructor(i:Instrument,c:BotConfig,interval:number,state?:ReturnType<typeof newState>){if(!Number.isInteger(interval)||interval<=0)throw new Error("Invalid interval");this.instrument=i;this.config=c;this.interval=interval;this.state=state??newState(c);if(!Array.isArray(this.state.candles)||this.state.candles.length>WINDOW)throw new Error("Invalid persisted engine state");}
+ constructor(i:Instrument,c:BotConfig,interval:number,state?:ReturnType<typeof newState>){
+  if(!Number.isInteger(interval)||interval<=0)throw new Error("Invalid interval");
+  this.instrument=i;this.config=c;this.interval=interval;this.state=state??newState(c);
+  const s:any=this.state,finite=(v:any)=>typeof v==="number"&&Number.isFinite(v);
+  if(!Array.isArray(s.candles)||s.candles.length>WINDOW||
+     !["balance","equity","peak_equity","day_start_equity","fees_paid"].every(k=>finite(s[k]))||
+     !["trade_count","trades_today","consecutive_losses","cooldown"].every(k=>Number.isInteger(s[k])&&s[k]>=0)||
+     (s.day!==null&&!Number.isInteger(s.day))||
+     !["daily_loss","max_drawdown",null].includes(s.halt)||
+     !s.rejections||typeof s.rejections!=="object"||Array.isArray(s.rejections)||
+     Object.values(s.rejections).some((v:any)=>!Number.isInteger(v)||v<0))
+    throw new Error("Invalid persisted engine state");
+  let previous=0;
+  for(const raw of s.candles){const candle=parseCandle(raw);if(candle[0]<=previous)throw new Error("Invalid persisted engine state");previous=candle[0];}
+  if(s.pending&&(![-1,1].includes(s.pending.side)||!finite(s.pending.atr)||s.pending.atr<=0||
+     !Array.isArray(s.pending.strategies)||s.pending.strategies.some((x:any)=>typeof x!=="string")||!finite(s.pending.ts)))
+    throw new Error("Invalid persisted engine state");
+  if(s.position){const p=s.position;
+   if(![-1,1].includes(p.side)||!["qty","initial_qty","entry","stop","distance","target","risk_usd","realised","exit_value","opened_at","bars"].every(k=>finite(p[k]))||
+      p.qty<=0||p.initial_qty<p.qty||p.entry<=0||p.stop<=0||p.distance<=0||p.target<=0||p.risk_usd<=0||p.exit_value<0||
+      p.opened_at<=0||!Number.isInteger(p.bars)||p.bars<0||typeof p.partial_done!=="boolean"||
+      !Array.isArray(p.strategies)||p.strategies.some((x:any)=>typeof x!=="string"))
+    throw new Error("Invalid persisted engine state");
+  }
+ }
  get lastTs(){return this.state.candles.at(-1)?.[0]??0;} get leverage(){return Math.min(this.config.leverage,this.instrument.max_leverage);}
  private reject(k:string){this.state.rejections[k]=(this.state.rejections[k]??0)+1;}
  private fill(price:number,dir:number,slip:boolean){const i=this.instrument,bps=i.spread_bps/2+(slip?i.slippage_bps:0);return price*(1+dir*bps/10000);}
