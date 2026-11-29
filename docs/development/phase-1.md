@@ -16,8 +16,8 @@
 - Redis connection/readiness foundation and local-only Compose services.
 - Request correlation IDs and configurable CORS allowlist.
 - Backend, Android and strict zero-billing policy CI workflows.
-- Reproducible npm dependency manifest with a committed lockfile; modular Firebase app/auth packages avoid pulling unused Firestore/gRPC dependencies.
-- npm peer-resolution configuration documents Firebase's older optional AsyncStorage peer range while using the Expo-supported AsyncStorage v2 API.
+- Reproducible npm dependency manifest with a committed lockfile and no unnecessary Firebase Firestore/gRPC SDK dependencies.
+- Firebase Authentication REST integration persists refresh tokens locally and refreshes Firebase ID tokens before authenticated API calls.
 - Cloud Android release-variant APK workflow with packaged JavaScript bundle verification.
 - Jopearl AI web favicon, Android launcher icon and native splash-screen configuration.
 
