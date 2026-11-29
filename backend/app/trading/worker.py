@@ -60,12 +60,18 @@ async def tick(factory, fetch=fetch_candles) -> int:
     return processed
 
 
-async def run_worker(poll_seconds: int) -> None:
+async def run_worker(poll_seconds: int, stop_event: asyncio.Event | None = None) -> None:
     factory = session_factory()
-    while True:
+    while stop_event is None or not stop_event.is_set():
         try:
             await tick(factory)
         # The loop must survive database outages.
         except Exception:
             logger.exception("Trading worker pass failed")
-        await asyncio.sleep(poll_seconds)
+        if stop_event is None:
+            await asyncio.sleep(poll_seconds)
+        else:
+            try:
+                await asyncio.wait_for(stop_event.wait(), timeout=poll_seconds)
+            except TimeoutError:
+                pass
