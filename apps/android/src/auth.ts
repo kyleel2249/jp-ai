@@ -16,6 +16,7 @@ export type SessionUser = {
 const apiKey = process.env.EXPO_PUBLIC_FIREBASE_API_KEY || "";
 const projectId = process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID || "jopearl-ai";
 const configured = Boolean(apiKey.startsWith("AIza") && apiKey.length >= 30 && projectId === "jopearl-ai");
+// SecureStore keys may contain only letters, digits, ".", "-" and "_".
 const SESSION_KEY = "jopearl.firebase-session.v1";
 const REQUEST_TIMEOUT_MS = 15_000;
 // Only these answers prove the stored refresh token can never work again.
@@ -30,6 +31,11 @@ let restoreTask: Promise<SessionUser | null> | null = null;
 const listeners = new Set<(user: SessionUser | null) => void>();
 
 export const firebaseConfigured = configured;
+
+let saved = true;
+let writes: Promise<unknown> = Promise.resolve();
+/** False when the device refused to store the session, so it will not survive a restart. */
+export function sessionIsSaved() { return saved; }
 
 // Listeners hear about identity changes only. A token refresh keeps the same user object,
 // so the UI does not reload or navigate away every time a token rotates.
@@ -113,9 +119,25 @@ async function firebaseRequest<T>(endpoint: string, body: Record<string, string 
 }
 async function persist(record: StoredSession | null) {
   current = record;
-  if (record) await SecureStore.setItemAsync(SESSION_KEY, JSON.stringify(record));
-  else await SecureStore.deleteItemAsync(SESSION_KEY);
+  // Writes run in order, so a slow save cannot restore a session after sign-out.
+  const write = writes.then(() => store(record));
+  writes = write;
+  await write;
   publish();
+}
+// Firebase has already accepted the user here, so a storage fault must not fail the sign-in.
+async function store(record: StoredSession | null) {
+  try {
+    if (record) await SecureStore.setItemAsync(SESSION_KEY, JSON.stringify(record));
+    else await SecureStore.deleteItemAsync(SESSION_KEY);
+    saved = true;
+  } catch {
+    saved = false;
+    // Never leave an older session behind: erase it, or overwrite it if erasing fails.
+    await SecureStore.deleteItemAsync(SESSION_KEY)
+      .catch(() => SecureStore.setItemAsync(SESSION_KEY, "{}"))
+      .catch(() => undefined);
+  }
 }
 // Concurrent callers share one refresh request.
 function refreshSession(): Promise<void> {
@@ -161,9 +183,12 @@ async function performRefresh() {
 }
 async function restoreSession(): Promise<SessionUser | null> {
   if (!configured) return null;
+  let raw: string | null;
+  // A read fault may be temporary, so the stored session is left in place.
+  try { raw = await SecureStore.getItemAsync(SESSION_KEY); }
+  catch { return null; }
+  if (!raw) return null;
   try {
-    const raw = await SecureStore.getItemAsync(SESSION_KEY);
-    if (!raw) return null;
     current = JSON.parse(raw) as StoredSession;
     if (!current.uid || !current.refreshToken || !current.idToken) throw new Error("Invalid session");
     if (current.expiresAt <= Date.now() + 60_000) await refreshSession();

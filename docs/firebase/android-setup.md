@@ -25,6 +25,10 @@ The build reads `google-services.json` from a repository secret. Note: a copy co
 
 Do not commit the JSON file, paste it into source code, or add it to an ordinary workflow variable. The API key inside this file is a Firebase client key, not a server credential. Restrict its API usage to the Firebase Authentication / Identity Toolkit and Secure Token APIs. Do not add Android application restrictions until the release signing certificate fingerprint is configured for this REST client.
 
+## "Invalid key provided to SecureStore" on sign-in
+
+The installed APK predates the session-key fix (commit `41ac926`). Install an APK built from that commit or later. Account creation may already have succeeded in Firebase before the error appeared, so use **Sign in** rather than **Create account**. Newer builds show a build identifier at the bottom of the sign-in screen.
+
 ## Build behaviour
 
 When the secret is present, the Android APK workflow:

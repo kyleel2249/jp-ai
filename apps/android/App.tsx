@@ -3,11 +3,12 @@ import {
   ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable,
   SafeAreaView, ScrollView, Share, StatusBar, StyleSheet, AppState, Text, TextInput, View, Modal,
 } from "react-native";
-import { onAuthStateChanged, signIn, signUp, resetPassword, logOut, firebaseConfigured, type SessionUser } from "./src/auth";
+import { onAuthStateChanged, signIn, signUp, resetPassword, logOut, firebaseConfigured, sessionIsSaved, type SessionUser } from "./src/auth";
 import { apiConfigured, listRemoteConversations, getRemoteConversation, createRemoteConversation, appendRemoteMessage, deleteRemoteConversation, renameRemoteConversation } from "./src/api";
 import { createSyncEngine, pendingCount, type SyncApi } from "./src/sync";
 import { loadConversations, saveConversations, type LocalConversation, type LocalMessage } from "./src/storage";
 
+const buildId = process.env.EXPO_PUBLIC_BUILD_ID || "local";
 type Screen = "auth" | "home" | "chat";
 type SyncState = "idle" | "syncing" | "synced" | "offline";
 const syncApi: SyncApi = {
@@ -210,6 +211,7 @@ export default function App() {
             }}><Text style={styles.forgot}>Forgot password?</Text></Pressable>}
           </View>
           <Text style={styles.footnote}>Secure sign-in powered by Firebase</Text>
+          <Text selectable style={styles.footnote}>Build {buildId}</Text>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -228,6 +230,7 @@ export default function App() {
           <Text style={styles.eyebrow}>YOUR PERSONAL AI SPACE</Text>
           <Text style={styles.homeTitle}>Good to see you.</Text>
           <Text style={styles.subheading}>What would you like to work on?</Text>
+          {!sessionIsSaved() && <View style={styles.notice}><Text style={styles.noticeTitle}>Sign-in not saved on this device</Text><Text style={styles.noticeText}>You can keep working, but you will need to sign in again after closing the app.</Text></View>}
           <Pressable style={styles.newChat} onPress={createConversation}><Text style={styles.newChatIcon}>＋</Text><View style={styles.flex}><Text style={styles.newChatTitle}>Start a conversation</Text><Text style={styles.newChatSub}>Open a fresh workspace</Text></View><Text style={styles.arrow}>›</Text></Pressable>
           <View style={styles.sectionRow}><Text style={styles.sectionTitle}>Recent conversations</Text><Text style={styles.count}>{total}</Text></View>
           <Pressable accessibilityRole="button" disabled={!apiConfigured || syncState === "syncing"} onPress={() => void runSync()} style={styles.syncRow}><Text style={styles.syncText}>{syncLabel}</Text></Pressable>
@@ -287,7 +290,9 @@ function friendlyError(error: unknown): string {
     "auth/configuration-not-found": "Firebase client configuration is missing. A new APK must be built with the Firebase repository secret.",
     "auth/api-key-not-valid": "The Firebase Web API key is invalid. Check the Firebase Android configuration and rebuild.",
   };
-  return messages[code] ?? (error instanceof Error ? error.message : "Something went wrong. Please try again.");
+  if (messages[code]) return messages[code];
+  // Firebase errors carry a code; anything else is an internal fault.
+  return code && error instanceof Error ? error.message : "Something went wrong. Please try again.";
 }
 
 const styles = StyleSheet.create({

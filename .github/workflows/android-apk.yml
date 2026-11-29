@@ -105,6 +105,10 @@ jobs:
           PY
           echo "FIREBASE_ANDROID_CONFIGURED=true" >> "$GITHUB_ENV"
           echo "Validated Jopearl AI Firebase project, Web API key and Android package. Configuration is mandatory for release builds."
+      - name: Stamp the build identifier shown on the sign-in screen
+        env:
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: echo "EXPO_PUBLIC_BUILD_ID=${GITHUB_RUN_NUMBER}-${SOURCE_SHA:0:7}" >> "$GITHUB_ENV"
       - name: Generate native Android project
         working-directory: apps/android
         run: npx expo prebuild --platform android --non-interactive --clean

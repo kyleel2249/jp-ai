@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { secure, storage } = require("./stubs.cjs");
+const { secure, storage, faults } = require("./stubs.cjs");
 
 process.env.EXPO_PUBLIC_FIREBASE_API_KEY = "AIza" + "x".repeat(35);
 const KEY = "jopearl.firebase-session.v1";
@@ -45,6 +45,55 @@ test("token refresh is shared and does not re-announce the user", async () => {
   await auth.logOut();
   assert.equal(seen.at(-1), null);
   await assert.rejects(user.getIdToken());
+});
+
+const credentials = { localId: "u", idToken: "t", refreshToken: "r", expiresIn: "3600" };
+async function signedOutAuth() {
+  secure.clear(); global.fetch = async () => json(credentials);
+  const auth = freshAuth(); const seen = [];
+  auth.onAuthStateChanged(u => seen.push(u));
+  await new Promise(setImmediate);
+  return { auth, seen };
+}
+
+for (const method of ["signUp", "signIn"]) {
+  test(`${method} stores the session under a key SecureStore accepts`, async () => {
+    const { auth, seen } = await signedOutAuth();
+    await auth[method]("a@b.c", "secret1");
+    assert.equal(seen.at(-1)?.uid, "u");
+    assert.ok(secure.has(KEY));
+    assert.equal(auth.sessionIsSaved(), true);
+  });
+
+  test(`${method} still works when secure storage cannot be written`, async t => {
+    const { auth, seen } = await signedOutAuth();
+    faults.write = true; t.after(() => { faults.write = false; });
+    await auth[method]("a@b.c", "secret1");
+    assert.equal(seen.at(-1)?.uid, "u");
+    assert.equal(auth.sessionIsSaved(), false);
+    assert.equal(await seen.at(-1).getIdToken(), "t");
+  });
+}
+
+test("sign-out erases the stored session even when deletion fails", async t => {
+  const { auth, seen } = await signedOutAuth();
+  await auth.signIn("a@b.c", "secret1");
+  faults.delete = true; t.after(() => { faults.delete = false; });
+  await auth.logOut();
+  assert.equal(seen.at(-1), null);
+  assert.equal(await firstState(freshAuth()), null);
+});
+
+test("a temporary storage read failure does not destroy the saved session", async t => {
+  seed(); faults.read = true; t.after(() => { faults.read = false; });
+  assert.equal(await firstState(freshAuth()), null);
+  assert.ok(secure.has(KEY));
+});
+
+test("a damaged saved session is removed", async () => {
+  secure.set(KEY, "{broken");
+  assert.equal(await firstState(freshAuth()), null);
+  assert.ok(!secure.has(KEY));
 });
 
 test("unreadable stored conversations are backed up, not destroyed", async () => {
