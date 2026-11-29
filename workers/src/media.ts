@@ -8,11 +8,9 @@ const text=(v:unknown,n:number)=>typeof v==="string"?v.trim().slice(0,n):"";
 const decode=(s:string)=>{if(!/^[A-Za-z0-9+/]*={0,2}$/.test(s)||s.length>6*1024*1024)throw new Error("invalid_image");const r=atob(s);return Uint8Array.from(r,c=>c.charCodeAt(0));};
 async function outputBytes(out:any):Promise<Uint8Array|null>{if(out instanceof Uint8Array)return out;if(out instanceof ArrayBuffer)return new Uint8Array(out);if(out instanceof ReadableStream)return new Uint8Array(await new Response(out).arrayBuffer());if(out?.image instanceof Uint8Array)return out.image;if(typeof out?.image==="string")return decode(out.image);return null;}
 async function reserve(env:Env,user:string,kind:"images"|"speech_chars",amount:number){
- const d=day(),t=stamp(),u=kind==="images"?3:600,g=kind==="images"?100:1000;
- const sql="INSERT INTO media_usage_daily(user_id,usage_date,"+kind+",updated_at) VALUES(?,?,?,?) ON CONFLICT(user_id,usage_date) DO UPDATE SET "+kind+"="+kind+"+excluded."+kind+",updated_at=excluded.updated_at WHERE "+kind+"+excluded."+kind+"<=? RETURNING "+kind;
- const row=await env.DB.prepare(sql).bind(user,d,amount,t,u).first<any>();if(!row)throw Object.assign(new Error("user_daily_quota"),{status:429});
- const globalSql="INSERT INTO media_global_usage_daily(usage_date,"+kind+",updated_at) VALUES(?,?,?) ON CONFLICT(usage_date) DO UPDATE SET "+kind+"="+kind+"+excluded."+kind+",updated_at=excluded.updated_at WHERE "+kind+"+excluded."+kind+"<=? RETURNING "+kind;
- if(!await env.DB.prepare(globalSql).bind(d,amount,t,g).first<any>()){await env.DB.prepare("UPDATE media_usage_daily SET "+kind+"="+kind+"-? WHERE user_id=? AND usage_date=?").bind(amount,user,d).run();throw Object.assign(new Error("global_daily_quota"),{status:429});}
+ const d=day(),t=stamp();
+ await env.DB.prepare("INSERT INTO media_usage_daily(user_id,usage_date,"+kind+",updated_at) VALUES(?,?,?,?) ON CONFLICT(user_id,usage_date) DO UPDATE SET "+kind+"="+kind+"+excluded."+kind+",updated_at=excluded.updated_at").bind(user,d,amount,t).run();
+ await env.DB.prepare("INSERT INTO media_global_usage_daily(usage_date,"+kind+",updated_at) VALUES(?,?,?) ON CONFLICT(usage_date) DO UPDATE SET "+kind+"="+kind+"+excluded."+kind+",updated_at=excluded.updated_at").bind(d,amount,t).run();
 }
 async function save(env:Env,user:string,job:string,kind:"image"|"audio",bytes:Uint8Array,mime:string,filename:string,prompt:string,model:string,meta:any){
  if(!env.MEDIA_BUCKET)throw Object.assign(new Error("media_storage_unavailable"),{status:503});
@@ -34,9 +32,8 @@ function makePlan(prompt:string,format:string){
 async function usage(env:Env,user:string){
  const d=day(),r=await env.DB.prepare("SELECT images,speech_chars FROM media_usage_daily WHERE user_id=? AND usage_date=?").bind(user,d).first<any>();
  const g=await env.DB.prepare("SELECT images,speech_chars FROM media_global_usage_daily WHERE usage_date=?").bind(d).first<any>();
- return {date_utc:d,limits:{images_per_user:3,speech_characters_per_user:600,global_images:100,global_speech_characters:1000},used:{images:r?.images||0,speech_characters:r?.speech_chars||0,global_images:g?.images||0,global_speech_characters:g?.speech_chars||0},remaining:{images:Math.max(0,3-(r?.images||0)),speech_characters:Math.max(0,600-(r?.speech_chars||0))},reset:"00:00 UTC"};
+ return {date_utc:d,limits:{images_per_user:"unlimited",speech_characters_per_user:"unlimited",global_images:"unlimited",global_speech_characters:"unlimited"},used:{images:r?.images||0,speech_characters:r?.speech_chars||0,global_images:g?.images||0,global_speech_characters:g?.speech_chars||0},remaining:null,reset:"00:00 UTC"};
 }
-
 async function generatePlan(env:Env,prompt:string,format:string){
  const fallback=makePlan(prompt,format);
  if(!env.AI)return fallback;
