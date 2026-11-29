@@ -49,6 +49,7 @@ const DEFAULTS:Record<AssetClass,Omit<Instrument,"symbol">>={
  perpetual:{asset_class:"perpetual",qty_step:.001,min_qty:.001,fee_bps:5,spread_bps:1,slippage_bps:1,max_leverage:20,can_short:true,session:"always",funding_bps_8h:1,maintenance_margin:.005}
 };
 export function makeInstrument(symbol:string,assetClass:AssetClass,overrides:Partial<Instrument>={}):Instrument {
+ if(!Object.prototype.hasOwnProperty.call(DEFAULTS,assetClass))throw new Error("Unknown asset class");
  symbol=symbol.trim().toUpperCase();
  if(!/^[A-Z0-9]{1,20}$/.test(symbol)) throw new Error("Invalid symbol");
  if(assetClass==="forex"&&symbol.length!==6) throw new Error("Forex symbols must have six letters");

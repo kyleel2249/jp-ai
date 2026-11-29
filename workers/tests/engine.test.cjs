@@ -12,6 +12,7 @@ function opened(side=1,config={}) {
  assert.ok(e.state.position);return e;
 }
 test("rejects malformed candles and unsafe configurations",()=>{
+ assert.throws(()=>makeInstrument("BTCUSDT","unknown"),/Unknown asset class/);
  for(const c of [[0,1,1,1,1,1],[1,1,.5,1,1,1],[1,NaN,2,1,1,1],[1,1,1,1,1,-1],[1,1,1]])assert.throws(()=>parseCandle(c));
  assert.throws(()=>validateConfig({risk_per_trade_pct:50}));
  assert.throws(()=>validateConfig({leverage:500}));
