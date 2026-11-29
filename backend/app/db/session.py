@@ -3,8 +3,6 @@ import logging
 from collections.abc import AsyncIterator
 from pathlib import Path
 
-from alembic.config import Config as AlembicConfig
-from alembic.script import ScriptDirectory
 
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -61,6 +59,9 @@ async def database_schema_is_ready() -> bool:
     if _engine is None:
         return False
     try:
+        from alembic.config import Config as AlembicConfig
+        from alembic.script import ScriptDirectory
+
         config_path = Path(__file__).resolve().parents[2] / "alembic.ini"
         expected = set(ScriptDirectory.from_config(AlembicConfig(str(config_path))).get_heads())
         async with _engine.connect() as connection:
