@@ -43,7 +43,7 @@ Updated: 2026-11-29
 
 ## Verification status
 
-The source changes, tests and migration were pushed to the GitHub default branch. The Worker and Android CI workflows have been triggered by pushes; inspect their latest runs before treating this tranche as verified. The D1 migration must be applied by the Cloudflare deployment workflow. No production deployment or physical Android end-to-end verification is claimed.
+The latest Worker checks passed on commit `95cb0d1f7ce6f900a4912ea7c2c065d402a8f8ef` (run `46300580642`). Android App CI passed on commit `f843ebff18abed3d43d4b645a1704ab7b9ac34df` (run `46300424420`). The Android APK build for that app commit is still queued as run `46300424495`; no artifact is claimed from it yet. D1 migration 0009 and the Browser Run binding must be applied/activated by the Cloudflare deployment. No production deployment, live Browser Run execution, or physical Android end-to-end verification is claimed.
 
 ## Remaining major deliverables
 
