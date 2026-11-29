@@ -13,6 +13,7 @@
   },
   "devDependencies": {
     "typescript": "^5.9.3",
-    "wrangler": "^4.50.0"
+    "wrangler": "^4.50.0",
+    "@cloudflare/puppeteer": "^1.4.0"
   }
 }
