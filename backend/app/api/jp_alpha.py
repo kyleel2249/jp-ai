@@ -54,6 +54,8 @@ def select_workforce(task: str, mode: str = "auto") -> list[str]:
         return WORKFORCE.copy()
     if mode == "fast":
         return ["general", "analysis"]
+    if mode == "consensus":
+        return ["research", "analysis", "cybersecurity_specialist", "automated_testing_expert"]
     text = task.casefold()
     chosen: list[str] = []
     groups = [
