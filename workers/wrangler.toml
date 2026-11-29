@@ -4,9 +4,7 @@ compatibility_date = "2026-11-29"
 workers_dev = true
 
 [vars]
-# Firebase project ID; distinct from Android package ID com.jpai.platform.
 FIREBASE_PROJECT_ID = "jopearl-ai"
-# ALLOWED_ORIGINS is a comma-separated list; leave empty for non-browser clients.
 ALLOWED_ORIGINS = ""
 PAPER_TRADING_ENABLED = "false"
 ORDERBOOK_ENABLED = "true"
@@ -14,6 +12,14 @@ AI_ENABLED = "false"
 AI_DEFAULT_PROVIDER = "groq"
 AI_DEFAULT_MODEL = "openai/gpt-oss-20b"
 AI_MAX_OUTPUT_TOKENS = "2048"
+MEDIA_VIDEO_ENABLED = "false"
+
+[ai]
+binding = "AI"
+
+[[r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "jopearl-ai-media"
 
 [[d1_databases]]
 binding = "DB"

@@ -7,6 +7,7 @@ import { onAuthStateChanged, signIn, signUp, resetPassword, logOut, firebaseConf
 import { apiConfigured, listRemoteConversations, getRemoteConversation, createRemoteConversation, appendRemoteMessage, deleteRemoteConversation, renameRemoteConversation, generateAssistantResponse, dispatchAgent, listMemories, createMemory, updateMemory, deleteMemory, listProviderPresets, listProviderCredentials, addProviderCredential, updateProviderCredential, deleteProviderCredential, type SpecialistAgent, type MemoryKind, type UserMemory, type ProviderId, type ProviderPreset, type ProviderCredential, type JPAlphaMode } from "./src/api";
 import { createSyncEngine, pendingCount, type SyncApi } from "./src/sync";
 import TradingScreen from "./src/TradingScreen";
+import MediaStudio from "./MediaStudio";
 import { loadConversations, saveConversations, type LocalConversation, type LocalMessage } from "./src/storage";
 
 const buildId = process.env.EXPO_PUBLIC_BUILD_ID || "local";
@@ -35,6 +36,7 @@ export default function App() {
   const [memoryOpen, setMemoryOpen] = useState(false);
   const [providersOpen, setProvidersOpen] = useState(false);
   const [tradingOpen, setTradingOpen] = useState(false);
+  const [mediaOpen, setMediaOpen] = useState(false);
   const [providerPresets, setProviderPresets] = useState<ProviderPreset[]>([]);
   const [providerCredentials, setProviderCredentials] = useState<ProviderCredential[]>([]);
   const [providerChoice, setProviderChoice] = useState<ProviderId>("openai");
@@ -410,6 +412,7 @@ export default function App() {
             <Pressable style={styles.memoryShortcut} onPress={() => void openProviders()}><Text style={styles.memoryShortcutIcon}>⌘</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>AI provider connections</Text><Text style={styles.memoryShortcutSub}>Add multiple OpenAI, Grok, Gemini and other API keys</Text></View><Text style={styles.arrow}>›</Text></Pressable>
             <Pressable style={styles.memoryShortcut} onPress={() => void openMemory()}><Text style={styles.memoryShortcutIcon}>✧</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>Personal memory</Text><Text style={styles.memoryShortcutSub}>Review and manage what Jopearl AI remembers</Text></View><Text style={styles.arrow}>›</Text></Pressable>
           </>}
+          {apiConfigured && <Pressable accessibilityRole="button" style={styles.memoryShortcut} onPress={() => setMediaOpen(true)}><Text style={styles.memoryShortcutIcon}>✦</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>Media Studio</Text><Text style={styles.memoryShortcutSub}>Create AI images, product visuals, UGC scripts, narration and storyboards</Text></View><Text style={styles.arrow}>›</Text></Pressable>}
           <Pressable style={styles.newChat} onPress={createConversation}><Text style={styles.newChatIcon}>＋</Text><View style={styles.flex}><Text style={styles.newChatTitle}>Start a conversation</Text><Text style={styles.newChatSub}>Open a fresh workspace</Text></View><Text style={styles.arrow}>›</Text></Pressable>
           <View style={styles.sectionRow}><Text style={styles.sectionTitle}>Recent conversations</Text><Text style={styles.count}>{total}</Text></View>
           <Pressable accessibilityRole="button" disabled={!apiConfigured || syncState === "syncing"} onPress={() => void runSync()} style={styles.syncRow}><Text style={styles.syncText}>{syncLabel}</Text></Pressable>
@@ -528,6 +531,7 @@ export default function App() {
           </View>
         </View>
       </Modal>
+      <Modal visible={mediaOpen} animationType="slide" onRequestClose={() => setMediaOpen(false)}><MediaStudio getToken={() => user!.getIdToken()} onClose={() => setMediaOpen(false)} /></Modal>
       <Modal visible={Boolean(renameId)} transparent animationType="fade" onRequestClose={() => setRenameId(null)}>
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
