@@ -1,6 +1,6 @@
 type User = { sub: string; email?: string };
 type Env = { DB: D1Database };
-const json = (data: unknown, status = 200, headers: Headers) =>
+const json = (data: unknown, status: number, headers: Headers) =>
   new Response(JSON.stringify(data), { status, headers });
 const parse = (value: string) => JSON.parse(value);
 const validId = (value: string) => /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value);
