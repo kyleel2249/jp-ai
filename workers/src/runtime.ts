@@ -65,7 +65,8 @@ async function runIsolatedCode(env:Env,user:string,language:string,source:string
  if(!source.trim())throw Error("empty_code");if(source.length>15000)throw Error("code_size_limit");
  const mountedFiles=await loadSandboxFiles(env,user,fileIds,workspaceId);
  if(!env.BROWSER)throw Error("sandbox_unavailable");
- const python=lang==="python"||lang==="py";\n const allowedPackages=new Set(["numpy","pandas","scipy","matplotlib","sympy"]);let packages:string[]=[];if(workspaceId){const w=await env.DB.prepare("SELECT packages_json FROM interpreter_workspaces WHERE id=? AND user_id=?").bind(workspaceId,user).first<any>();try{packages=JSON.parse(w?.packages_json||"[]")}catch{}if(!Array.isArray(packages)||packages.length>5||packages.some((x:string)=>!allowedPackages.has(x)))throw Error("workspace_package_policy_violation");}if(!python&&packages.length)throw Error("packages_require_python");
+ const python=lang==="python"||lang==="py";
+ const allowedPackages=new Set(["numpy","pandas","scipy","matplotlib","sympy"]);let packages:string[]=[];if(workspaceId){const w=await env.DB.prepare("SELECT packages_json FROM interpreter_workspaces WHERE id=? AND user_id=?").bind(workspaceId,user).first<any>();try{packages=JSON.parse(w?.packages_json||"[]")}catch{}if(!Array.isArray(packages)||packages.length>5||packages.some((x:string)=>!allowedPackages.has(x)))throw Error("workspace_package_policy_violation");}if(!python&&packages.length)throw Error("packages_require_python");
  const browser=await puppeteer.launch(env.BROWSER,{guardrails:{allowedDomains:python?["cdn.jsdelivr.net"]:[]}});
  let timer:any;
  try{
@@ -86,7 +87,7 @@ async function runIsolatedCode(env:Env,user:string,language:string,source:string
    return {stdout:lines.join("\n"),stderr:"",result};
   },source);
   const output=await Promise.race([execution,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error("sandbox_timeout")),25000)})]) as {stdout:string;stderr:string;result:string};
-  const response={language:python?"python":"javascript",mounted_files:mountedFiles.map(x=>x.name),workspace_id:workspaceId||null,workspace_mode:workspaceId?"persistent_workspace_file_mount":"ephemeral_read_only_source_copies",packages,stdout:str(output.stdout,10000),stderr:str(output.stderr,4000),result:str(output.result,10000),execution_limit_ms:25000,network_access:"blocked except Pyodide CDN bootstrap"};
+  const response={language:python?"python":"javascript",mounted_files:mountedFiles.map(x=>x.name),workspace_id:workspaceId||null,workspace_mode:workspaceId?"persistent_file_mount_ephemeral_execution":"ephemeral_read_only_source_copies",packages,stdout:str(output.stdout,10000),stderr:str(output.stderr,4000),result:str(output.result,10000),execution_limit_ms:25000,network_access:"blocked except Pyodide CDN bootstrap"};
   await audit(env,user,"code_interpreter",{language:response.language,source_bytes:source.length,mounted_file_count:mountedFiles.length},"succeeded",JSON.stringify({stdout:response.stdout.slice(0,500),result:response.result.slice(0,500)}));
   return response;
  }catch(e){const message=e instanceof Error?e.message:"sandbox_execution_failed";await audit(env,user,"code_interpreter",{language:python?"python":"javascript",source_bytes:source.length},"failed",message);throw e}
