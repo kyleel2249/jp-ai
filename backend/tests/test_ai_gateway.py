@@ -89,3 +89,24 @@ def test_anthropic_messages_payload_is_normalized():
     })
     assert content == "Claude response"
     assert usage == {"prompt_tokens": 9, "completion_tokens": 6, "total_tokens": 15}
+
+
+
+@pytest.mark.asyncio
+async def test_gateway_does_not_silently_switch_models_when_jp_alpha_selects_an_engine():
+    settings = SimpleNamespace(
+        ai_enabled=True, ai_api_key="", ai_model="", ai_provider="openai",
+        ai_base_url="https://api.openai.com/v1", ai_max_output_tokens=1200,
+    )
+    pool = [{
+        "provider": "openai", "key": "test-key", "model": "gpt-4.1-mini",
+        "base_url": "https://api.openai.com/v1", "row": None,
+    }]
+    with patch("app.api.ai.get_settings", return_value=settings), pytest.raises(HTTPException) as error:
+        await _complete(
+            [{"role": "user", "content": "Hello"}],
+            preferred_provider="openai", preferred_model="gpt-4.1",
+            candidate_pool=pool,
+        )
+    assert error.value.status_code == 503
+    assert error.value.detail["code"] == "AI_PROVIDER_UNAVAILABLE"
