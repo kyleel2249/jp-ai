@@ -94,7 +94,7 @@ def _parse_provider_response(provider: str, data: dict) -> tuple[str, dict]:
                 for part in item.get("content", []):
                     if part.get("type") in {"output_text", "text"} and isinstance(part.get("text"), str):
                         fragments.append(part["text"])
-            content = "\\n".join(fragments)
+            content = "\n".join(fragments)
         usage_data = data.get("usage") or {}
         usage = {
             "prompt_tokens": int(usage_data.get("input_tokens") or 0),
