@@ -15,7 +15,7 @@ export type SessionUser = {
 
 const apiKey = process.env.EXPO_PUBLIC_FIREBASE_API_KEY || "";
 const projectId = process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID || "jopearl-ai";
-const configured = Boolean(apiKey && projectId);
+const configured = Boolean(apiKey.startsWith("AIza") && apiKey.length >= 30 && projectId === "jopearl-ai");
 const SESSION_KEY = "jopearl:firebase-session:v1";
 let current: StoredSession | null = null;
 let restoreTask: Promise<SessionUser | null> | null = null;
