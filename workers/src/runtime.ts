@@ -92,13 +92,14 @@ async function runIsolatedCode(env:Env,user:string,language:string,source:string
   },source):page.evaluate(async(code:string)=>{
    const g=globalThis as any;for(const key of ["fetch","XMLHttpRequest","WebSocket","EventSource","Worker","SharedWorker"]){try{Object.defineProperty(g,key,{value:()=>{throw new Error("network and worker APIs are disabled in this sandbox")},configurable:false,writable:false})}catch{}}try{Object.defineProperty(g.navigator,"sendBeacon",{value:()=>false,configurable:false})}catch{}
    const lines:string[]=[];let outSize=0;const emit=(s:string)=>{if(outSize<10000){const part=String(s).slice(0,10000-outSize);lines.push(part);outSize+=part.length}};const safeConsole={log:(...args:any[])=>emit(args.map(v=>typeof v==="string"?v:JSON.stringify(v)).join(" ")),error:(...args:any[])=>emit("[error] "+args.map(v=>String(v)).join(" ")),warn:(...args:any[])=>emit("[warn] "+args.map(v=>String(v)).join(" "))};
-   const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor,fn=new AsyncFunction("console",'"use strict";\n'+code);
-   const value=await fn(safeConsole);let result="";try{result=value===undefined?"":typeof value==="string"?value:JSON.stringify(value)}catch{result=String(value)}
+   const files:any=Object.create(null);for(const file of (g as any).__jopearlMountedFiles||[])files[file.name]=file.content;Object.freeze(files);
+   const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor,fn=new AsyncFunction("console","files",'"use strict";\n'+code);
+   const value=await fn(safeConsole,files);let result="";try{result=value===undefined?"":typeof value==="string"?value:JSON.stringify(value)}catch{result=String(value)}
    return {stdout:lines.join("\n"),stderr:"",result};
   },source);
   const output=await Promise.race([execution,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error("sandbox_timeout")),25000)})]) as {stdout:string;stderr:string;result:string};
-  const response={language:python?"python":"javascript",stdout:str(output.stdout,10000),stderr:str(output.stderr,4000),result:str(output.result,10000),execution_limit_ms:25000,network_access:"blocked except Pyodide CDN bootstrap"};
-  await audit(env,user,"code_interpreter",{language:response.language,source_bytes:source.length},"succeeded",JSON.stringify({stdout:response.stdout.slice(0,500),result:response.result.slice(0,500)}));
+  const response={language:python?"python":"javascript",mounted_files:mountedFiles.map(x=>x.name),workspace_mode:"ephemeral_read_only_source_copies",stdout:str(output.stdout,10000),stderr:str(output.stderr,4000),result:str(output.result,10000),execution_limit_ms:25000,network_access:"blocked except Pyodide CDN bootstrap"};
+  await audit(env,user,"code_interpreter",{language:response.language,source_bytes:source.length,mounted_file_count:mountedFiles.length},"succeeded",JSON.stringify({stdout:response.stdout.slice(0,500),result:response.result.slice(0,500)}));
   return response;
  }catch(e){const message=e instanceof Error?e.message:"sandbox_execution_failed";await audit(env,user,"code_interpreter",{language:python?"python":"javascript",source_bytes:source.length},"failed",message);throw e}
  finally{if(timer)clearTimeout(timer);await browser.close()}
