@@ -1,7 +1,7 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
 const {handleCapabilitiesApi}=require("../.test-dist/capabilities.js");
-function db(){return {prepare(){return {async all(){return {results:["file_assets","knowledge_chunks","tool_execution_audit","mcp_connections","skill_definitions","user_skill_settings","memory_summaries","media_jobs","agent_runs"].map(name=>({name}))};}};}};}
+function db(){return {prepare(){return {async all(){return {results:["file_assets","knowledge_chunks","tool_execution_audit","mcp_connections","skill_definitions","user_skill_settings","memory_summaries","media_jobs","agent_runs","mcp_tool_approvals"].map(name=>({name}))};}};}};}
 test("capabilities endpoint reports runtime state and safe boundaries",async()=>{
  const response=await handleCapabilitiesApi(new Request("https://worker.test/api/v1/capabilities"),{DB:db()},{sub:"user-1"},new Headers());
  const data=await response.json();
