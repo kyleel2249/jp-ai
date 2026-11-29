@@ -9,6 +9,9 @@ branch_labels = None
 depends_on = None
 
 def upgrade() -> None:
+    bind = op.get_bind()
+    if sa.inspect(bind).has_table("provider_credentials"):
+        return
     op.create_table(
         "provider_credentials",
         sa.Column("id", sa.Uuid(), primary_key=True),
@@ -28,6 +31,8 @@ def upgrade() -> None:
     op.create_index("ix_provider_credentials_user_provider", "provider_credentials", ["user_id", "provider", "enabled"])
 
 def downgrade() -> None:
+    if not sa.inspect(op.get_bind()).has_table("provider_credentials"):
+        return
     op.drop_index("ix_provider_credentials_user_provider", table_name="provider_credentials")
     op.drop_index("ix_provider_credentials_user_id", table_name="provider_credentials")
     op.drop_table("provider_credentials")
