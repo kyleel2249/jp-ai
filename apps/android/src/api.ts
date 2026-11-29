@@ -28,6 +28,12 @@ export async function appendRemoteMessage(token: string, conversationId: string,
     method:"POST", body:JSON.stringify({role:"user",content}),
   });
 }
+export async function renameRemoteConversation(token: string, conversationId: string, title: string) {
+  if (conversationId.startsWith("local-")) return null;
+  return request(token, `/conversations/${encodeURIComponent(conversationId)}`, {
+    method:"PATCH", body:JSON.stringify({title}),
+  });
+}
 export async function deleteRemoteConversation(tokenPromise: Promise<string>, conversationId: string) {
   if (!baseUrl || conversationId.startsWith("local-")) return null;
   return request(await tokenPromise, `/conversations/${encodeURIComponent(conversationId)}`, { method:"DELETE" });
