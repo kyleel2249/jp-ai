@@ -17,7 +17,7 @@ test("Firebase ID tokens are verified and invalid or expired tokens fail closed"
  const pair=await crypto.subtle.generateKey({name:"RSASSA-PKCS1-v1_5",modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:"SHA-256"},true,["sign","verify"]);
  privateKey=pair.privateKey;const jwk=await crypto.subtle.exportKey("jwk",pair.publicKey);jwk.kid="test-key";
  oldFetch=global.fetch;global.fetch=async()=>new Response(JSON.stringify({keys:[jwk]}),{status:200,headers:{"content-type":"application/json"}});
- const env={FIREBASE_PROJECT_ID:project,PAPER_TRADING_ENABLED:"false",DB:{prepare(sql){return {bind(){return {first:async()=>({hits:1})}};}}}};
+ const env={FIREBASE_PROJECT_ID:project,PAPER_TRADING_ENABLED:"false",DB:{prepare:()=>({bind:()=>({first:async()=>({hits:1})})})}};
  try{
   let r=await worker.fetch(new Request("https://worker.test/api/v1/trading/options"),env);
   assert.equal(r.status,401);
