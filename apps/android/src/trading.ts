@@ -21,7 +21,7 @@ export const STRATEGIES: { id: StrategyName; label: string }[] = [
   { id: "pro_trader_confluence", label: "Pro Trader" },
   { id: "pro_scalper_confluence", label: "Pro Scalper" },
 ];
-/** Market data is fetched by the server only for these. Others need their own candle source. */
+/** The Android client can fetch public Binance candles for crypto and perpetuals. */
 export const hasAutomaticData = (asset: AssetClass) => asset === "crypto" || asset === "perpetual";
 
 export type BotForm = {
