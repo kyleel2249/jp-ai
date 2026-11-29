@@ -36,8 +36,18 @@ When the secret is present, the Android APK workflow:
 
 If the secret is absent, the workflow warns and builds without Firebase Gradle integration. A successful APK build in that mode does not prove Firebase is configured.
 
-## Authentication follow-through
+## Enable Email/Password authentication
 
-Enabling the native Firebase Authentication SDK is not by itself a complete sign-in implementation. The app still needs client authentication screens and token handling, while the FastAPI backend must verify Firebase ID tokens using the Firebase project identity. Enable Email/Password and any additional sign-in providers in Firebase Console before testing those flows.
+The Android app now includes registration, sign-in, password reset and persistent Firebase sessions. Before testing:
+
+1. Open Firebase Console and select project `jopearl-ai`.
+2. Open **Authentication → Sign-in method**.
+3. Enable **Email/Password** (the email/password option, not email link).
+4. Save the provider settings.
+5. Keep **Phone** authentication disabled; it uses SMS and is outside the $0 plan.
+
+The app uses the Firebase modular JavaScript App and Auth packages with React Native AsyncStorage persistence. The Android APK workflow extracts the public Firebase client settings from the GitHub Actions JSON secret at build time and embeds them into the app bundle. No API key or JSON file is committed.
+
+The app sends Firebase ID tokens as Bearer tokens when `EXPO_PUBLIC_API_BASE_URL` is configured. No hosted API/database has been provisioned under the $0 policy, so remote conversation synchronisation remains inactive until a compliant host is selected. Local conversation storage is available in the meantime.
 
 Never put Firebase Admin service-account credentials, provider API keys, database passwords, or other server secrets in the Android app or `google-services.json`.
