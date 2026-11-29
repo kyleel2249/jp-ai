@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from pathlib import Path
 from collections.abc import AsyncIterator
 
 from fastapi import HTTPException
@@ -50,3 +51,19 @@ async def database_is_ready() -> bool:
 async def close_database() -> None:
     if _engine is not None:
         await _engine.dispose()
+
+
+async def database_schema_is_ready() -> bool:
+    """Return true only when the database is at the repository's current Alembic heads."""
+    if _engine is None:
+        return False
+    try:
+        config_path = Path(__file__).resolve().parents[2] / "alembic.ini"
+        expected = set(ScriptDirectory.from_config(AlembicConfig(str(config_path))).get_heads())
+        async with _engine.connect() as connection:
+            result = await connection.exec_driver_sql("SELECT version_num FROM alembic_version")
+            current = {row[0] for row in result.fetchall()}
+        return bool(expected) and current == expected
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Database migration readiness failed: %s", type(exc).__name__)
+        return False
