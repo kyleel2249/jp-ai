@@ -5,6 +5,7 @@ type Env = {
   AI?: { run(model:string,input:Record<string,unknown>): Promise<any> };
   MEDIA_BUCKET?: R2Bucket;
   AI_ENABLED?: string;
+  AI_VISION_ENABLED?: string;
   AI_CREDENTIAL_ENCRYPTION_KEY?: string;
   AI_DEFAULT_PROVIDER?: string;
   AI_DEFAULT_MODEL?: string;
