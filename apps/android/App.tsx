@@ -81,6 +81,8 @@ export default function App() {
     if (engineRef.current === engine) setSyncState(result);
   }, []);
 
+  useEffect(() => { if (!user) { setProviderKey(""); setProviderCredentials([]); setProvidersOpen(false); } }, [user]);
+
   useEffect(() => onAuthStateChanged((next) => {
     setUser(next);
     setAuthReady(true);
@@ -433,10 +435,10 @@ export default function App() {
           <View style={styles.composer}><TextInput value={draft} onChangeText={setDraft} placeholder="Write a message…" placeholderTextColor="#777D9A" style={styles.composerInput} multiline maxLength={100000} /><Pressable accessibilityRole="button" accessibilityLabel="Send message" onPress={sendMessage} disabled={!draft.trim() || generating} style={[styles.send, (!draft.trim() || generating) && styles.disabled]}><Text style={styles.sendText}>{generating ? "…" : "↑"}</Text></Pressable></View>
         </KeyboardAvoidingView>
       )}
-      <Modal visible={providersOpen} transparent animationType="slide" onRequestClose={() => setProvidersOpen(false)}>
+      <Modal visible={providersOpen} transparent animationType="slide" onRequestClose={() => { setProvidersOpen(false); setProviderKey(""); }}>
         <View style={styles.modalBackdrop}>
           <View style={[styles.modalCard, styles.memoryModal]}>
-            <View style={styles.memoryHeader}><Text style={styles.modalTitle}>AI provider connections</Text><Pressable onPress={() => setProvidersOpen(false)}><Text style={styles.memoryClose}>CLOSE</Text></Pressable></View>
+            <View style={styles.memoryHeader}><Text style={styles.modalTitle}>AI provider connections</Text><Pressable onPress={() => { setProvidersOpen(false); setProviderKey(""); }}><Text style={styles.memoryClose}>CLOSE</Text></Pressable></View>
             <Text style={styles.noticeText}>Add more than one key per provider. Keys are encrypted by the backend and are never returned to this device or embedded in the APK. Usage and charges are controlled by each provider account.</Text>
             <Text style={styles.label}>PROVIDER</Text>
             <View style={styles.memoryKinds}>
