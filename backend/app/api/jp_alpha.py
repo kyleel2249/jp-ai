@@ -87,7 +87,7 @@ def select_workforce(task: str, mode: str = "auto") -> list[str]:
     for role in ("principal_software_architect", "automated_testing_expert"):
         if role not in chosen:
             chosen.append(role)
-    return chosen[:6]
+    return chosen[:12]
 
 
 async def _available_providers(db: AsyncSession, user_id: str) -> list[str]:
