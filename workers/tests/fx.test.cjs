@@ -1,0 +1,8 @@
+const test=require("node:test");const assert=require("node:assert/strict");
+const {handleFxApi}=require("../.test-dist/fx.js");
+const headers=new Headers(),user={sub:"fx-user"};
+function env(){return {DB:{prepare(){return {bind(){return this},async run(){return {success:true}}}}}}}
+function req(base="USD",quote="EUR"){return new Request("https://api.test/api/v1/markets/fx?base="+base+"&quote="+quote);}
+test("FX endpoint validates ISO-style currency codes",async()=>{const r=await handleFxApi(req("US1","EUR"),env(),user,headers);assert.equal(r.status,422);});
+test("FX endpoint cross-checks two independent reference sources",async()=>{const original=global.fetch;global.fetch=async url=>String(url).includes("frankfurter")?new Response(JSON.stringify({date:new Date().toISOString().slice(0,10),rates:{EUR:0.92}}),{status:200}):new Response(JSON.stringify({time_last_update_unix:Math.floor(Date.now()/1000),rates:{EUR:0.921}}),{status:200});try{const r=await handleFxApi(req(),env(),user,headers),d=await r.json();assert.equal(r.status,200);assert.equal(d.status,"cross_checked");assert.equal(d.provider_count,2);assert.equal(d.trading_eligible,false);}finally{global.fetch=original}});
+test("FX endpoint never treats provider disagreement as tradable data",async()=>{const original=global.fetch;global.fetch=async url=>String(url).includes("frankfurter")?new Response(JSON.stringify({date:new Date().toISOString().slice(0,10),rates:{EUR:0.92}}),{status:200}):new Response(JSON.stringify({time_last_update_unix:Math.floor(Date.now()/1000),rates:{EUR:1.02}}),{status:200});try{const r=await handleFxApi(req(),env(),user,headers),d=await r.json();assert.equal(d.status,"provider_disagreement");assert.equal(d.trading_eligible,false);}finally{global.fetch=original}});
