@@ -1,8 +1,8 @@
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from fastapi import HTTPException
 import pytest
+from fastapi import HTTPException
 
 from app.api.ai import _complete, _UserWindow, provider_status
 
