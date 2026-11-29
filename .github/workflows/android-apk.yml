@@ -72,9 +72,8 @@ jobs:
           elif [ -n "$FIREBASE_ANDROID_GOOGLE_SERVICES_JSON_BASE64" ]; then
             printf '%s' "$FIREBASE_ANDROID_GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > /tmp/google-services.json
           else
-            echo "FIREBASE_ANDROID_CONFIGURED=false" >> "$GITHUB_ENV"
-            echo "::warning::Firebase Android config secret is missing; building without Firebase Authentication client configuration."
-            exit 0
+            echo "::error::Firebase configuration is required. Add FIREBASE_ANDROID_GOOGLE_SERVICES_JSON (raw google-services.json) or FIREBASE_ANDROID_GOOGLE_SERVICES_JSON_BASE64 (Base64 JSON) in repository Settings → Secrets and variables → Actions."
+            exit 1
           fi
           python - <<'PY'
           import json, os
@@ -88,7 +87,9 @@ jobs:
           api_key = client.get("api_key", [{}])[0].get("current_key")
           app_id = client.get("client_info", {}).get("mobilesdk_app_id")
           sender_id = d.get("project_info", {}).get("project_number")
-          assert api_key and app_id and sender_id, "Firebase client config is incomplete"
+          assert api_key and api_key.startswith("AIza") and len(api_key) >= 30, "Firebase Web API key is missing or malformed"
+          assert app_id and app_id == "1:435731895428:android:cb9225b5e75a73e05e9ed1", "Unexpected Firebase Android app registration"
+          assert sender_id == "435731895428", "Unexpected Firebase project number"
           values = {
               "EXPO_PUBLIC_FIREBASE_API_KEY": api_key,
               "EXPO_PUBLIC_FIREBASE_PROJECT_ID": project,
@@ -101,7 +102,7 @@ jobs:
                   env.write(f"{key}={value}\n")
           PY
           echo "FIREBASE_ANDROID_CONFIGURED=true" >> "$GITHUB_ENV"
-          echo "Validated Jopearl AI Firebase project and Android package."
+          echo "Validated Jopearl AI Firebase project, Web API key and Android package. Configuration is mandatory for release builds."
       - name: Generate native Android project
         working-directory: apps/android
         run: npx expo prebuild --platform android --non-interactive --clean
@@ -119,9 +120,18 @@ jobs:
             exit 1
           fi
           echo "Verified: compiled JavaScript bundle is packaged in the APK."
-          if [ "$FIREBASE_ANDROID_CONFIGURED" = "true" ]; then
-            echo "Firebase client configuration was validated and supplied to the JavaScript bundle build."
-          fi
+          python - <<'PY'
+          import json, zipfile
+          config = json.load(open("/tmp/google-services.json"))
+          client = next(x for x in config["client"] if x["client_info"]["android_client_info"]["package_name"] == "com.jpai.platform")
+          key = client["api_key"][0]["current_key"].encode()
+          apk = "android/app/build/outputs/apk/release/app-release.apk"
+          with zipfile.ZipFile(apk) as archive:
+              bundles = [n for n in archive.namelist() if n.endswith(".bundle") and "assets/" in n]
+              assert bundles, "No packaged React Native JavaScript bundle found"
+              assert any(key in archive.read(name) for name in bundles), "Firebase API key is absent from the packaged JavaScript bundle"
+          print("Verified: Firebase API key is embedded in the release JavaScript bundle.")
+          PY
           file "$APK"
           du -h "$APK"
           sha256sum "$APK"
