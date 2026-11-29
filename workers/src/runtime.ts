@@ -4,7 +4,7 @@ import { fetchOrderFlow } from "./orderbook";
 import { handleMcpOAuthApi } from "./mcp-oauth";
 // Keyless public-web, MCP, private-file and safe-tool runtime for JP-Alpha.
 type User={sub:string};
-type Env={DB:D1Database;AI?:{run(model:string,input:Record<string,unknown>):Promise<any>};MEDIA_BUCKET?:R2Bucket;AI_CREDENTIAL_ENCRYPTION_KEY?:string;AI_VISION_ENABLED?:string;AI_AUDIO_TRANSCRIPTION_ENABLED?:string;BROWSER?:Fetcher;VECTORIZE?:{upsert(vectors:Array<{id:string;values:number[];metadata?:Record<string,string|number|boolean>}>):Promise<unknown>;query(vector:number[],options?:{topK?:number;filter?:Record<string,unknown>;returnMetadata?:"all"|"indexed"|"none"}):Promise<{matches?:Array<{id:string;score?:number;metadata?:Record<string,unknown>}>}>;deleteByIds?(ids:string[]):Promise<unknown>}};
+type Env={DB:D1Database;AI?:{run(model:string,input:Record<string,unknown>):Promise<any>};MEDIA_BUCKET?:R2Bucket;AI_CREDENTIAL_ENCRYPTION_KEY?:string;AI_VISION_ENABLED?:string;AI_AUDIO_TRANSCRIPTION_ENABLED?:string;BROWSER?:Fetcher;BROWSER_WORKER_URL?:string;BROWSER_WORKER_TOKEN?:string;VECTORIZE?:{upsert(vectors:Array<{id:string;values:number[];metadata?:Record<string,string|number|boolean>}>):Promise<unknown>;query(vector:number[],options?:{topK?:number;filter?:Record<string,unknown>;returnMetadata?:"all"|"indexed"|"none"}):Promise<{matches?:Array<{id:string;score?:number;metadata?:Record<string,unknown>}>}>;deleteByIds?(ids:string[]):Promise<unknown>}};
 const json=(x:unknown,s:number,h:Headers)=>new Response(JSON.stringify(x),{status:s,headers:{"content-type":"application/json",...Object.fromEntries(h)}});
 const stamp=()=>new Date().toISOString();
 const id=()=>crypto.randomUUID();
@@ -174,7 +174,21 @@ async function invokeMcp(env:Env,user:string,connectionId:string,action:string,p
  let method="tools/list",params:any={};if(action==="call"){method="tools/call";params={name:str(p.name,120),arguments:p.arguments&&typeof p.arguments==="object"?p.arguments:{}}}else if(action==="resources"){method="resources/list"}else if(action==="read_resource"){method="resources/read";params={uri:str(p.uri,2000)}}else if(action==="prompts"){method="prompts/list"}else if(action==="get_prompt"){method="prompts/get";params={name:str(p.name,120),arguments:p.arguments&&typeof p.arguments==="object"?p.arguments:{}}}
  const result=await mcpCall(url,token,method,params,session);if(session)await env.DB.prepare("UPDATE mcp_connections SET session_id=?,last_connected_at=?,updated_at=? WHERE id=? AND user_id=?").bind(session,stamp(),stamp(),connectionId,user).run();return result.result
 }
+async function proxyInteractiveBrowser(env:Env,user:string,method:string,endpoint:string,payload?:any){
+ if(!env.BROWSER_WORKER_URL||!env.BROWSER_WORKER_TOKEN)throw Error("interactive_browser_not_configured");
+ const base=new URL(env.BROWSER_WORKER_URL);if(base.protocol!=="https:"||base.username||base.password)throw Error("interactive_browser_endpoint_unsafe");
+ const target=new URL(endpoint,base),headers:Record<string,string>={"authorization":"Bearer "+env.BROWSER_WORKER_TOKEN,"accept":"application/json"};let bodyValue:any=payload;
+ if(bodyValue&&typeof bodyValue==="object")bodyValue={...bodyValue,owner_id:user};
+ if(method==="GET"||method==="DELETE")target.searchParams.set("owner_id",user);
+ if(method==="POST"){headers["content-type"]="application/json";}
+ const response=await fetch(target,{method,headers,body:method==="POST"?JSON.stringify(bodyValue||{owner_id:user}):undefined,redirect:"manual",signal:AbortSignal.timeout(30000)});
+ if([301,302,303,307,308].includes(response.status))throw Error("interactive_browser_redirect_blocked");
+ const raw=await response.text();if(raw.length>6*1024*1024)throw Error("interactive_browser_response_too_large");let data:any;try{data=JSON.parse(raw)}catch{data={detail:"invalid_browser_worker_response"}}
+ return {status:response.status,data};
+}
 export async function handleRuntimeApi(req:Request,env:Env,user:User,h:Headers):Promise<Response>{const path=new URL(req.url).pathname.replace(/^\/api\/v1\/runtime\/?/,"");const oauthResponse=await handleMcpOAuthApi(req,env,user,h);if(oauthResponse)return oauthResponse;
+ const browserRoute=path.match(/^browser\/sessions(?:\/([A-Za-z0-9_-]{20,80})(?:\/(actions|handoff|approve))?)?$/);
+ if(browserRoute){const sid=browserRoute[1],action=browserRoute[2];try{let result:any;if(!sid&&req.method==="POST"){const p=await body(req);if(!p||!str(p.url,2048))return json({detail:"url is required"},422,h);result=await proxyInteractiveBrowser(env,user.sub,"POST","/v1/sessions",{url:str(p.url,2048)});}else if(sid&&!action&&req.method==="GET"){result=await proxyInteractiveBrowser(env,user.sub,"GET","/v1/sessions/"+sid);}else if(sid&&!action&&req.method==="DELETE"){result=await proxyInteractiveBrowser(env,user.sub,"DELETE","/v1/sessions/"+sid);}else if(sid&&action&&req.method==="POST"){const p=await body(req)||{};result=await proxyInteractiveBrowser(env,user.sub,"POST","/v1/sessions/"+sid+"/"+action,p);}else return json({detail:"Method not allowed"},405,h);return json(result.data,result.status,h);}catch(e){const message=e instanceof Error?e.message:"Interactive browser request failed";return json({detail:message},message==="interactive_browser_not_configured"?503:502,h)}}
  const workspaceMatch=path.match(/^sandbox\/workspaces\/([0-9a-f-]{36})(?:\/files(?:\/([A-Za-z0-9._-]{1,100}))?)?$/i);
  const packageAllowlist=new Set(["numpy","pandas","scipy","matplotlib","sympy"]);
  if(req.method==="GET"&&path==="sandbox/workspaces"){const rows=await env.DB.prepare("SELECT id,name,packages_json,created_at,updated_at FROM interpreter_workspaces WHERE user_id=? ORDER BY updated_at DESC LIMIT 50").bind(user.sub).all<any>();return json({items:(rows.results||[]).map((x:any)=>({...x,packages:JSON.parse(x.packages_json||"[]")}))},200,h)}
