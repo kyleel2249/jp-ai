@@ -41,7 +41,7 @@ async function insertTradeStatements(userId:string,botId:string,trades:any[],rev
 export async function handlePaperApi(request:Request,env:Env,user:User,headers:Headers):Promise<Response>{
  const db=env.DB,url=new URL(request.url),path=url.pathname.replace(/^\/api\/v1\/trading/,"").replace(/\/$/,"")||"/",method=request.method,uid=user.sub;
  try{
-  if(path==="/options"&&method==="GET")return response(200,{mode:"paper",live_trading_available:false,execution:env.PAPER_TRADING_ENABLED==="true"?"enabled-on-demand":"disabled-by-safety-gate",paper_trading_enabled:env.PAPER_TRADING_ENABLED==="true",asset_classes:ASSETS,intervals:Object.keys(INTERVALS),strategies:STRATEGIES,defaults:DEFAULT_CONFIG},headers);
+  if(path==="/options"&&method==="GET")return response(200,{mode:"paper",live_trading_available:false,execution:env.PAPER_TRADING_ENABLED==="true"?"enabled-on-demand":"disabled-by-safety-gate",paper_trading_enabled:env.PAPER_TRADING_ENABLED==="true",automatic_data_enabled:false,mobile_market_feed_enabled:true,asset_classes:ASSETS,intervals:Object.keys(INTERVALS),strategies:STRATEGIES,defaults:DEFAULT_CONFIG},headers);
   if(path==="/bots"&&method==="GET"){
    const rows=await db.prepare("SELECT * FROM paper_bots WHERE user_id=? ORDER BY created_at DESC LIMIT 100").bind(uid).all<any>();
    return response(200,{items:(rows.results??[]).map(r=>view(r,parse(r.state_json),parse(r.config_json)))},headers);
@@ -90,7 +90,7 @@ export async function handlePaperApi(request:Request,env:Env,user:User,headers:H
    if(env.PAPER_TRADING_ENABLED!=="true")return response(503,{detail:"Paper execution is disabled by the safety gate"},headers);
    const {cfg,engine}=engineFor(row),body=await bodyJson(request);
    if(engine.state.halt==="max_drawdown"&&body.reset_halt!==true)return response(409,{detail:"Maximum drawdown reached. Review results and explicitly reset the halt."},headers);
-   if(body.reset_halt===true)engine.resetHalt();engine.state.pending=null;
+   if(body.reset_halt===true||url.searchParams.get("reset_halt")==="true")engine.resetHalt();engine.state.pending=null;
    const next=Number(row.revision)+1,now=Math.floor(Date.now()/1000),mutationId=crypto.randomUUID();
    const res=await db.prepare("UPDATE paper_bots SET status='running',state_json=?,revision=revision+1,last_error=NULL,last_checked_at=?,mutation_id=? WHERE id=? AND user_id=? AND revision=?")
     .bind(JSON.stringify(engine.state),now,mutationId,id,uid,row.revision).run();
@@ -113,6 +113,7 @@ export async function handlePaperApi(request:Request,env:Env,user:User,headers:H
    if(env.PAPER_TRADING_ENABLED!=="true")return response(503,{detail:"Paper execution is disabled by the safety gate"},headers);
    if(row.status!=="running")return response(409,{detail:"Start the paper bot before submitting candles"},headers);
    const body=await bodyJson(request),candles=parseBatch(body),batchId=body.batch_id??request.headers.get("Idempotency-Key");
+   if(body.warmup!==true&&candles.length>100)return response(422,{detail:"Execution batches are limited to 100 candles"},headers);
    if(typeof batchId!=="string"||!/^[A-Za-z0-9._:-]{8,128}$/.test(batchId))return response(422,{detail:"A stable batch_id (8-128 characters) is required for safe retries"},headers);
    const hash=await digest({candles});
    const old=await db.prepare("SELECT request_hash,response_json FROM paper_batches WHERE bot_id=? AND batch_id=?").bind(id,batchId).first<any>();
