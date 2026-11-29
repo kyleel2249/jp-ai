@@ -366,7 +366,7 @@ export default function App() {
         <View style={styles.modalBackdrop}>
           <View style={[styles.modalCard, styles.memoryModal]}>
             <View style={styles.memoryHeader}><Text style={styles.modalTitle}>Personal memory</Text><Pressable onPress={() => setMemoryOpen(false)}><Text style={styles.memoryClose}>CLOSE</Text></Pressable></View>
-            <Text style={styles.noticeText}>Only notes you save here are used as memory context. You can edit or delete them at any time.</Text>
+            <Text style={styles.noticeText}>Only notes you save here are used as memory context. When AI is enabled, relevant notes are sent to the configured model provider. You can edit or delete them at any time.</Text>
             <Text style={styles.label}>MEMORY TYPE</Text>
             <View style={styles.memoryKinds}>
               {(["fact", "preference", "goal", "project", "instruction"] as MemoryKind[]).map(kind =>
