@@ -8,13 +8,14 @@ export async function dispatchQueuedAgentJobs(env:Env,limit=1){
  const summary={claimed:0,completed:0,failed:0};
  for(let index=0;index<Math.max(1,Math.min(3,limit));index++){
   const now=stamp(),workerId="cron-"+uuid();
-  const candidate=await env.DB.prepare("SELECT * FROM agent_jobs WHERE status='queued' AND available_at<=? AND attempt_count<max_attempts ORDER BY priority DESC,available_at ASC,created_at ASC LIMIT 1").bind(now).first<any>();
+  await env.DB.prepare("UPDATE agent_jobs SET status='failed',error_code='retry_budget_exhausted',lease_owner=NULL,lease_until=NULL,updated_at=? WHERE status='running' AND lease_until<=? AND attempt_count>=max_attempts").bind(now,now).run();
+  const candidate=await env.DB.prepare("SELECT * FROM agent_jobs WHERE ((status='queued' AND available_at<=?) OR (status='running' AND lease_until<=?)) AND attempt_count<max_attempts ORDER BY priority DESC,available_at ASC,created_at ASC LIMIT 1").bind(now,now).first<any>();
   if(!candidate)break;
   const leaseUntil=new Date(Date.now()+Math.max(60000,Math.min(360000,Number(JSON.parse(candidate.budget_json||"{}").max_wall_seconds||300)*1000+30000))).toISOString();
-  const claimed=await env.DB.prepare("UPDATE agent_jobs SET status='running',lease_owner=?,lease_until=?,attempt_count=attempt_count+1,updated_at=? WHERE id=? AND status='queued' AND available_at<=?").bind(workerId,leaseUntil,now,candidate.id,now).run();
+  const claimed=await env.DB.prepare("UPDATE agent_jobs SET status='running',lease_owner=?,lease_until=?,attempt_count=attempt_count+1,updated_at=? WHERE id=? AND ((status='queued' AND available_at<=?) OR (status='running' AND lease_until<=?))").bind(workerId,leaseUntil,now,candidate.id,now,now).run();
   if(claimed.meta?.changes!==1)continue;
   summary.claimed++;
-  await addEvent(env,candidate.user_id,candidate.id,"job.claimed",{worker_id:workerId,source:"scheduled_dispatcher",lease_until:leaseUntil});
+  await addEvent(env,candidate.user_id,candidate.id,candidate.status==="running"?"job.reclaimed":"job.claimed",{worker_id:workerId,source:"scheduled_dispatcher",lease_until:leaseUntil});
   let conversationId="",payload:any=null;
   try{
    const input=JSON.parse(candidate.input_json||"{}"),task=String(input.goal||input.task||input.query||"").trim();
