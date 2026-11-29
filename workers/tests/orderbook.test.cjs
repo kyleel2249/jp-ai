@@ -1,6 +1,6 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {analyzeOrderFlow,validateTradeFreshness}=require("../.test-dist/orderbook.js");
+const {analyzeOrderFlow,validateTradeFreshness,classifyMarketRegime}=require("../.test-dist/orderbook.js");
 const rows=(direction)=>Array.from({length:60},(_,i)=>{const c=100+(direction*i*.02);return [i*60000,String(c),String(c+.1),String(c-.1),String(c),String(10),i*60000+59999];});
 test("computes order-book imbalance, wall detection, aggressor delta and aligned trend",()=>{
  const depth={bids:[["100","20"],["99.9","2"],["99.8","2"]],asks:[["100.1","1"],["100.2","1"],["100.3","1"]]};
@@ -33,4 +33,14 @@ test("wide spreads prevent signal qualification and crossed books are rejected",
  assert.equal(result.signal.qualified,false);
  assert.ok(result.signal.reasons.some(x=>x.includes("spread")));
  assert.throws(()=>analyzeOrderFlow("BTCUSDT",{bids:[["101","1"]],asks:[["100","1"]]},trades,{}),/Crossed or locked/);
+});
+
+test("market regime classifier distinguishes trend, compression and insufficient history",()=>{
+ const rising=rows(1);
+ const trend=classifyMarketRegime(rising);
+ assert.equal(trend.state,"trending_bullish");
+ const short=classifyMarketRegime(rising.slice(0,20));
+ assert.equal(short.state,"insufficient_data");
+ const compressed=Array.from({length:60},(_,i)=>{const close=100+i*.001;const width=i>=50?.001:.1;return [i,String(close),String(close+width),String(close-width),String(close),String(1),i+1];});
+ assert.equal(classifyMarketRegime(compressed).state,"compression");
 });
