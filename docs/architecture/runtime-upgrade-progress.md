@@ -24,11 +24,12 @@ Updated: 2026-11-29
 - Added authenticated image Q&A for private JPEG/PNG/WebP files using Cloudflare Llama 3.2 Vision, exposed as an Android “ASK” action and a JP-Alpha runtime tool. It is gated by `AI_VISION_ENABLED=false` by default; enabling requires Meta licence acceptance and conscious acceptance of metered Workers AI usage. Image Q&A is bounded to 4 MB and does not infer sensitive personal attributes.
 - Strengthened the existing Binance order-flow engine with 30-second stale-trade rejection, crossed/locked order-book rejection, reported spread basis points and a 30 bps signal-qualification ceiling. Trading remains advisory and execution-disabled.
 - Added private audio transcription for stored MP3/WAV/WebM/OGG/MP4/AAC files using Cloudflare Whisper large-v3-turbo, with a 2 MB ceiling, owner checks, audit logging, Android transcript display and TXT export. It is gated by `AI_AUDIO_TRANSCRIPTION_ENABLED=false` because the model is metered; live audio and video transcription are not implemented.
+- Added guarded, read-only JavaScript-rendered Chromium research using Cloudflare Browser Run and Puppeteer. Each browser session is restricted to the requested hostname, its subdomains and Cloudflare common CDN domain set; URL validation rejects all IP literals and local/test domains. It extracts bounded text and links and closes the browser after each task. It does not click, type, submit forms or retain authenticated sessions. Browser Run Free is limited to 10 minutes/day.
 
 ## Remaining major deliverables
 
 1. Isolated Python and JavaScript code execution service, with job queue, resource limits, network isolation, disposable workspaces and approval/audit controls.
-2. Isolated interactive browser/computer-use runtime, with per-job browser contexts, strict egress controls, screenshot/DOM limits, download quarantine and confirmation before consequential actions.
+2. Interactive computer-use actions (clicking, typing, screenshots, persistent sessions, file downloads and human handoff) with explicit approval before consequential actions. Guarded read-only Chromium rendering is now implemented; the full interactive control layer remains.
 3. MCP OAuth flows, server trust review, scope inspection, revocation UX and durable scheduled workflows. Basic Streamable HTTP discovery and an approval gate are implemented.
 4. A scalable vector index and hybrid lexical/vector retrieval with reranking, full chunk lifecycle and evaluation datasets. Current semantic retrieval is still a bounded scan of up to 400 chunks.
 5. Sandboxed PDF, DOCX, XLSX, PPTX and OCR ingestion with page/sheet/slide provenance, archive-bomb limits and macro/script non-execution.
