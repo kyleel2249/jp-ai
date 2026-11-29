@@ -96,7 +96,7 @@ export async function getAiProviderStatus(token: string): Promise<{
 
 
 export type JPAlphaMode = "auto" | "fast" | "deep" | "consensus";
-export type SpecialistAgent = "general" | "research" | "writing" | "coding" | "analysis" | "planning" | "orchestrator" | "jp_alpha" | "software_delivery" | "frontend_experience";
+export type SpecialistAgent = "general" | "research" | "writing" | "coding" | "analysis" | "planning" | "orchestrator" | "jp_alpha" | "software_delivery" | "frontend_experience" | "ai_solutions_architect" | "ai_engineer" | "multi_agent_systems_engineer" | "quantitative_developer" | "trading_systems_engineer" | "financial_risk_specialist" | "data_scientist" | "data_engineer" | "cybersecurity_engineer" | "cloud_platform_engineer" | "database_engineer" | "blockchain_engineer" | "product_strategist" | "technology_entrepreneur" | "business_development_specialist" | "digital_transformation_consultant" | "web_application_developer" | "product_ux_designer" | "technical_writer_educator" | "research_scientist" | "computational_optimization_engineer" | "enterprise_systems_architect";
 export type AgentDispatchResult = {
   id: string;
   agent: SpecialistAgent;
