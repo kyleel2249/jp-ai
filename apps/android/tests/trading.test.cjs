@@ -38,3 +38,13 @@ test("trading requests use the right routes and idempotency key", async () => {
   assert.equal(calls[1][1].method, "POST");
   assert.equal(calls[2][1].method, "GET");
 });
+
+test("closed candle batches are sent with stable idempotency and warm-up mode", async () => {
+  const calls = [];
+  global.fetch = async (url, init) => { calls.push([url, init]); return new Response(JSON.stringify({ processed: 0, bot: {} })); };
+  await t.tradingApi.candles("tok", "bot-123", "warmup-bot-123-100-200", [[100, 1, 2, 1, 2, 3]], true);
+  assert.equal(calls[0][0], "https://api.example.test/api/v1/trading/bots/bot-123/candles");
+  assert.equal(calls[0][1].method, "POST");
+  assert.equal(JSON.parse(calls[0][1].body).warmup, true);
+  assert.equal(JSON.parse(calls[0][1].body).batch_id, "warmup-bot-123-100-200");
+});
