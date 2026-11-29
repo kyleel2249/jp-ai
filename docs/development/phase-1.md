@@ -8,6 +8,7 @@
 - GitHub APK workflow extracts the Firebase client configuration from the private repository secret at build time; no Firebase JSON or API key is committed.
 - FastAPI service with liveness and dependency readiness endpoints.
 - Firebase ID-token verification with fail-closed protected identity and conversation endpoints.
+- Refresh-token persistence protected by Android Keystore through Expo SecureStore; short-lived Firebase ID tokens are refreshed before authenticated requests.
 - Authenticated Android API client sends Firebase ID tokens as Bearer tokens when an API base URL is configured.
 - User-scoped conversation list, create, retrieve, rename, append-message and delete endpoints.
 - Local per-user conversation persistence for offline use; remote sync is optional until a compliant API host is selected.
