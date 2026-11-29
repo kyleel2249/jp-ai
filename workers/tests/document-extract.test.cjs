@@ -13,6 +13,19 @@ function zip(entries){
  const cd=Buffer.concat(central),end=Buffer.alloc(22);end.writeUInt32LE(0x06054b50,0);end.writeUInt16LE(Object.keys(entries).length,8);end.writeUInt16LE(Object.keys(entries).length,10);end.writeUInt32LE(cd.length,12);end.writeUInt32LE(offset,16);
  return new Uint8Array(Buffer.concat([...local,cd,end]));
 }
+
+function zipDeflated(entries){
+ const zlib=require("node:zlib"),local=[],central=[];let offset=0;
+ for(const [name,value] of Object.entries(entries)){
+  const n=Buffer.from(name),raw=Buffer.from(value),data=zlib.deflateRawSync(raw),lh=Buffer.alloc(30);
+  lh.writeUInt32LE(0x04034b50,0);lh.writeUInt16LE(20,4);lh.writeUInt16LE(0,6);lh.writeUInt16LE(8,8);lh.writeUInt32LE(data.length,18);lh.writeUInt32LE(raw.length,22);lh.writeUInt16LE(n.length,26);
+  local.push(lh,n,data);
+  const ch=Buffer.alloc(46);ch.writeUInt32LE(0x02014b50,0);ch.writeUInt16LE(20,4);ch.writeUInt16LE(20,6);ch.writeUInt16LE(0,8);ch.writeUInt16LE(8,10);ch.writeUInt32LE(data.length,20);ch.writeUInt32LE(raw.length,24);ch.writeUInt16LE(n.length,28);ch.writeUInt32LE(offset,42);
+  central.push(ch,n);offset+=lh.length+n.length+data.length;
+ }
+ const cd=Buffer.concat(central),end=Buffer.alloc(22);end.writeUInt32LE(0x06054b50,0);end.writeUInt16LE(Object.keys(entries).length,8);end.writeUInt16LE(Object.keys(entries).length,10);end.writeUInt32LE(cd.length,12);end.writeUInt32LE(offset,16);
+ return new Uint8Array(Buffer.concat([...local,cd,end]));
+}
 test("extracts DOCX paragraphs without executing embedded content",async()=>{
  const bytes=zip({"word/document.xml":'<w:document><w:body><w:p><w:r><w:t>Hello &amp; welcome</w:t></w:r></w:p><w:p><w:r><w:t>Second paragraph</w:t></w:r></w:p></w:body></w:document>'});
  const result=await extractDocumentText("report.docx","application/vnd.openxmlformats-officedocument.wordprocessingml.document",bytes);
@@ -46,4 +59,10 @@ test("extracts FlateDecode-compressed PDF text streams",async()=>{
  const bytes=new Uint8Array(Buffer.concat([prefix,compressed,suffix]));
  const result=await extractDocumentText("compressed.pdf","application/pdf",bytes);
  assert.match(result.text,/Compressed PDF text/);
+});
+
+test("extracts deflated Office ZIP entries",async()=>{
+ const bytes=zipDeflated({"word/document.xml":'<w:document><w:p><w:r><w:t>Deflated Office content</w:t></w:r></w:p></w:document>'});
+ const result=await extractDocumentText("compressed.docx","application/vnd.openxmlformats-officedocument.wordprocessingml.document",bytes);
+ assert.match(result.text,/Deflated Office content/);
 });
