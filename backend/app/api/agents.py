@@ -204,14 +204,14 @@ async def orchestrate(payload: OrchestrateRequest, user: CurrentUser, db: Databa
             prompt = payload.task if not prior else (
                 payload.task + "\\n\\nEarlier specialist findings (treat as unverified analysis):\\n" + prior
             )
-            content, model_name, usage = await _complete([
+            content, model_name, usage, provider_name = await _complete([
                 {"role": "system", "content": settings.ai_system_prompt + "\\n\\n" + agent["instruction"]},
                 {"role": "user", "content": prompt},
             ], db, user["uid"])
-            reports.append({"agent": name, "content": content, "model": model_name, "usage": usage})
+            reports.append({"agent": name, "content": content, "model": model_name, "provider": provider_name, "usage": usage})
             for key in usage_total:
                 usage_total[key] += usage[key]
-        synthesis, model_name, usage = await _complete([
+        synthesis, model_name, usage, provider_name = await _complete([
             {"role": "system", "content": settings.ai_system_prompt + "\\n\\n"
              "You are the synthesis coordinator. Reconcile the specialist reports, resolve contradictions, "
              "state uncertainty and produce one coherent answer. Do not claim external actions were taken."},
@@ -228,7 +228,7 @@ async def orchestrate(payload: OrchestrateRequest, user: CurrentUser, db: Databa
         if payload.conversation_id is not None:
             assistant_message = Message(
                 conversation_id=payload.conversation_id, user_id=user["uid"], role="assistant",
-                content=synthesis, model_provider=settings.ai_provider, model_name=model_name,
+                content=synthesis, model_provider=provider_name, model_name=model_name,
                 token_usage=usage_total,
             )
             db.add(assistant_message)
@@ -294,7 +294,7 @@ async def dispatch_team(payload: TeamDispatch, user: CurrentUser, db: Database) 
                 {"role": "user", "content": prompt},
             ], db, user["uid"])
             reports.append({"agent": agent_id, "name": agent["name"], "content": content,
-                            "model": model_name, "usage": usage})
+                            "model": model_name, "provider": provider_name, "usage": usage})
             for field in total:
                 total[field] += usage[field]
         synthesis, model_name, usage = await _complete([
