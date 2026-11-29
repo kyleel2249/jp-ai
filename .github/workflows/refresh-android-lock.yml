@@ -1,0 +1,42 @@
+name: Refresh Android npm lockfile
+on:
+  pull_request:
+    paths:
+      - "apps/android/package.json"
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch whose Android lockfile should be refreshed
+        required: true
+        default: phase1-free-auth-storage
+permissions:
+  contents: write
+jobs:
+  lockfile:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/android
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref || inputs.branch || github.ref_name }}
+          persist-credentials: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.13.0"
+      - name: Generate npm lockfile
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Commit refreshed lockfile
+        working-directory: .
+        run: |
+          if git diff --quiet -- apps/android/package-lock.json; then
+            echo "Lockfile is already up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add apps/android/package-lock.json
+          git commit -m "chore(android): refresh npm lockfile"
+          git push origin HEAD:${{ github.event.pull_request.head.ref || inputs.branch || github.ref_name }}
