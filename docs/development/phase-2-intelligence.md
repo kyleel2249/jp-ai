@@ -7,6 +7,7 @@
 - Generation uses persisted, user-owned conversation history and writes assistant messages to PostgreSQL with model and token-usage metadata.
 - Bounded per-user AI request throttling, bounded input/output, timeouts and sanitized provider errors.
 - Specialist agent registry and authenticated dispatch for general, research, writing, coding, analysis and planning tasks.
+- Multi-agent orchestrator that selects two specialists, runs their analyses in sequence, synthesizes a final answer, and records the run.
 - Durable agent execution records with succeeded/failed state and usage metadata.
 - User-owned memory create/list/delete API under `/api/v1/memory`. Memory is private to the authenticated Firebase UID and user deletions are supported.
 - Android chat submits saved user messages to the gateway when a backend URL is configured and displays returned assistant messages.
@@ -42,7 +43,7 @@ The default preset targets Groq's OpenAI-compatible endpoint and a model listed 
 ## Explicit limitations / next hardening
 
 - The current provider adapter is non-streaming and OpenAI-compatible Chat Completions; streaming and provider-specific Responses adapters remain subsequent work.
-- Agent dispatch currently runs one selected specialist per request. Multi-agent planning/delegation, tool execution, approval gates and sandboxing are not yet implemented.
+- The orchestrator uses deterministic specialist selection and sequential text-only delegation. Tool execution, approval gates, sandboxing and dynamic agent planning are not yet implemented.
 - Memory CRUD is implemented, but automatic memory extraction, embeddings, semantic retrieval, retention controls and user-facing memory management UI remain to be built.
 - The per-user AI limiter is process-local. Multi-instance production requires shared Redis-backed limits and provider-level spend controls.
 - The backend and database are not deployed by this repository. AI responses require a separately configured backend URL, database, and model provider.
