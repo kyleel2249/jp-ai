@@ -21,6 +21,8 @@ function db() {
         if (sql.startsWith("INSERT INTO agent_jobs")) { const row={id:a[0],user_id:a[1],job_type:a[2],status:"queued",priority:a[3],input_json:a[4],budget_json:a[5],checkpoint_json:"{}",idempotency_key:a[6],available_at:a[7],created_at:a[8],updated_at:a[9],attempt_count:0,max_attempts:3};rows.set(row.id,row); }
         else if (sql.startsWith("INSERT INTO agent_job_events")) events.push({id:a[0],job_id:a[1],user_id:a[2],event_type:a[3],detail_json:a[4],created_at:a[5]});
         else if (sql.startsWith("UPDATE agent_jobs SET status='running'")) { const row=rows.get(a[3]); if(row&&row.user_id===a[4]&&row.available_at<=a[5]&&(row.status==="queued"||(row.status==="running"&&(!row.lease_until||row.lease_until<=a[6])))){row.status="running";row.lease_owner=a[0];row.lease_until=a[1];row.attempt_count++;row.updated_at=a[2];return {meta:{changes:1}};}return {meta:{changes:0}}; }
+        else if (sql.startsWith("UPDATE agent_jobs SET status='waiting_approval'")) { const row=rows.get(a[2]);if(row&&row.user_id===a[3]&&row.status==="running"&&row.lease_owner===a[4]){row.status="waiting_approval";row.checkpoint_json=a[0];row.lease_owner=null;row.lease_until=null;return {meta:{changes:1}};}return {meta:{changes:0}}; }
+        else if (sql.startsWith("UPDATE agent_jobs SET status=?,available_at=?")) { const row=rows.get(a[3]);if(row&&row.user_id===a[4]&&row.status==="waiting_approval"){row.status=a[0];row.available_at=a[1];return {meta:{changes:1}};}return {meta:{changes:0}}; }
         else if (sql.startsWith("UPDATE agent_jobs SET status='cancelled'")) { const row=rows.get(a[1]);if(row&&row.user_id===a[2]&&!["succeeded","failed","cancelled"].includes(row.status)){row.status="cancelled";row.lease_owner=null;row.lease_until=null;return {meta:{changes:1}};}return {meta:{changes:0}}; }
         else if (sql.startsWith("UPDATE agent_jobs SET status='succeeded'")) { const row=rows.get(a[2]);if(row&&row.user_id===a[3]&&row.status==="running"&&row.lease_owner===a[4]){row.status="succeeded";row.result_json=a[0];row.lease_owner=null;row.lease_until=null;return {meta:{changes:1}};}return {meta:{changes:0}}; }
         else if (sql.startsWith("INSERT INTO agent_traces")) traces.push(a);
@@ -67,4 +69,20 @@ test("agent traces accept bounded spans and evaluations enforce normalized score
 test("oversized payloads are rejected before database writes",async()=>{
  const database=db();const response=await handleOrchestrationApi(request("jobs","POST",{job_type:"research",input:{blob:"x".repeat(40000)}}),{DB:database},user,headers);
  assert.equal(response.status,413);assert.equal(database.rows.size,0);
+});
+
+test("job-level approval pauses a leased job and approval requeues it exactly once",async()=>{
+ const database=db(),env={DB:database};
+ let response=await handleOrchestrationApi(request("jobs","POST",{job_type:"research",input:{goal:"Prepare a report"}}),env,user,headers);
+ const id=(await response.json()).job.id;
+ response=await handleOrchestrationApi(request("jobs/"+id+"/claim","POST",{worker_id:"worker-approval"}),env,user,headers);
+ assert.equal(response.status,200);
+ response=await handleOrchestrationApi(request("jobs/"+id+"/request-approval","POST",{worker_id:"worker-approval",action_summary:"Publish the report externally"}),env,user,headers);
+ assert.equal(response.status,202);
+ const jobResponse=await handleOrchestrationApi(request("jobs/"+id),env,user,headers);
+ const job=await jobResponse.json();assert.equal(job.job.status,"waiting_approval");assert.equal(job.job.checkpoint.approval_request,"Publish the report externally");
+ response=await handleOrchestrationApi(request("jobs/"+id+"/approval","POST",{decision:"approve"}),env,user,headers);
+ assert.equal(response.status,200);assert.equal((await response.json()).status,"queued");
+ response=await handleOrchestrationApi(request("jobs/"+id+"/approval","POST",{decision:"approve"}),env,user,headers);
+ assert.equal(response.status,409);
 });
