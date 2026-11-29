@@ -228,3 +228,18 @@ test("Vectorize retrieval applies per-user metadata filtering and hydrates match
  assert.deepEqual(queryOptions.filter,{user_id:"user-a"});
  assert.equal(result.results[0].content,"private vector result");
 });
+
+test("JP-Alpha orderflow tool returns bounded public Binance analytics and market impact",async()=>{
+ const original=global.fetch,now=Date.now();
+ const depth={bids:Array.from({length:20},(_,i)=>[String(100-i*.01),"100"]),asks:Array.from({length:20},(_,i)=>[String(100.1+i*.01),"100"])};
+ const trades=Array.from({length:50},(_,i)=>({p:String(100+i*.001),q:"1",m:false,T:now-1000+i*10}));
+ const candles=Array.from({length:60},(_,i)=>[now-3600000+i*60000,"100","100.2","99.8",String(100+i*.01),"10",now-3540001+i*60000]);
+ global.fetch=async url=>new Response(JSON.stringify(String(url).includes("depth?")?depth:String(url).includes("aggTrades?")?trades:candles),{status:200,headers:{"content-type":"application/json"}});
+ try{
+  const result=await executeRuntimeTool({DB:db()},"user-1","orderflow_analysis",{symbol:"BTCUSDT"});
+  assert.equal(result.symbol,"BTCUSDT");
+  assert.equal(result.risk.execution,"disabled");
+  assert.equal(result.market_impact.sample_notional_usdt,10000);
+  assert.equal(result.market_impact.buy.fully_filled,true);
+ }finally{global.fetch=original;}
+});
