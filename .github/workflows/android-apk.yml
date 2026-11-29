@@ -62,7 +62,7 @@ jobs:
       - name: TypeScript validation
         working-directory: apps/android
         run: npx tsc --noEmit
-      - name: Configure Firebase Android credentials
+      - name: Configure Firebase client environment
         env:
           FIREBASE_ANDROID_GOOGLE_SERVICES_JSON: ${{ secrets.FIREBASE_ANDROID_GOOGLE_SERVICES_JSON }}
           FIREBASE_ANDROID_GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.FIREBASE_ANDROID_GOOGLE_SERVICES_JSON_BASE64 }}
@@ -100,18 +100,11 @@ jobs:
               for key, value in values.items():
                   env.write(f"{key}={value}\n")
           PY
-          echo "JOPEARL_FIREBASE_ANDROID=true" >> "$GITHUB_ENV"
           echo "FIREBASE_ANDROID_CONFIGURED=true" >> "$GITHUB_ENV"
           echo "Validated Jopearl AI Firebase project and Android package."
       - name: Generate native Android project
         working-directory: apps/android
         run: npx expo prebuild --platform android --non-interactive --clean
-      - name: Install Firebase google-services.json
-        if: env.FIREBASE_ANDROID_CONFIGURED == 'true'
-        run: |
-          mkdir -p apps/android/android/app
-          cp /tmp/google-services.json apps/android/android/app/google-services.json
-          rm -f /tmp/google-services.json
       - name: Build self-contained release APK
         working-directory: apps/android/android
         run: ./gradlew --no-daemon --stacktrace assembleRelease
