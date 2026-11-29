@@ -36,3 +36,11 @@ def test_jp_alpha_registry_contains_all_requested_specialist_agents():
     from app.api.agents import AGENTS
 
     assert set(WORKFORCE).issubset(AGENTS)
+
+
+
+def test_jp_alpha_consensus_expands_to_cover_each_configured_engine():
+    selected = select_workforce("Anything", "consensus", engine_count=8)
+    assert len(selected) == 8
+    assert len(set(selected)) == 8
+    assert set({"research", "analysis", "cybersecurity_specialist", "automated_testing_expert"}).issubset(selected)
