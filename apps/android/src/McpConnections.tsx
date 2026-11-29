@@ -26,7 +26,7 @@ export default function McpConnections({getToken,onClose}:Props){
    <Text style={s.section}>OAuth client registration</Text><TextInput value={clientId} onChangeText={setClientId} placeholder="Registered OAuth client ID" placeholderTextColor="#7F86A5" style={s.input}/><TextInput value={clientSecret} onChangeText={setClientSecret} secureTextEntry placeholder="Client secret (if required)" placeholderTextColor="#7F86A5" style={s.input}/>
    <Text style={s.meta}>Register this exact redirect URI with the MCP provider: jopearlai://mcp/oauth/callback?connection_id={selectedId}</Text>
    <Pressable disabled={busy||!clientId.trim()||!selected.trusted_at} style={[s.button,(busy||!clientId.trim()||!selected.trusted_at)&&s.disabled]} onPress={authorize}><Text style={s.buttonText}>Authorize with provider</Text></Pressable>
-   <Pressable disabled={busy||!selected.encrypted_config} style={s.danger} onPress={revoke}><Text style={s.buttonText}>Revoke and disable connection</Text></Pressable>
+   <Pressable disabled={busy||!selected.enabled} style={s.danger} onPress={revoke}><Text style={s.buttonText}>Revoke and disable connection</Text></Pressable>
   </>}
   {busy&&<ActivityIndicator color="#AFA4FF" style={{marginTop:12}}/>}{!!status&&<Text style={s.status}>{status}</Text>}{!!error&&<Text style={s.error}>{error}</Text>}
   <Text style={s.warning}>Security: review the issuer domain before trusting it. Approve only necessary scopes. Client registration is performed with the MCP provider; never paste provider secrets into a public chat. OAuth credentials are encrypted by the Worker, and revocation removes local credentials.</Text>
