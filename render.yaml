@@ -1,0 +1,28 @@
+services:
+  - type: web
+    name: jopearl-ai-api
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: main
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    healthCheckPath: /ready
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: FIREBASE_PROJECT_ID
+        value: jopearl-ai
+      - key: AI_ENABLED
+        value: "false"
+      - key: AI_PROVIDER
+        value: groq
+      - key: AI_BASE_URL
+        value: https://api.groq.com/openai/v1
+      - key: AI_MODEL
+        value: openai/gpt-oss-20b
+      - key: AI_CREDENTIAL_ENCRYPTION_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
