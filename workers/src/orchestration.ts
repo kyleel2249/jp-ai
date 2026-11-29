@@ -120,6 +120,27 @@ export async function handleOrchestrationApi(request: Request, env: Env, user: U
         await event(env,user.sub,jobId,"job.cancelled");
         return json({ id:jobId,status:"cancelled" },200,headers);
       }
+      if (action === "request-approval") {
+        const owner = String(p.worker_id || "");
+        if (job.status !== "running" || owner !== job.lease_owner || !job.lease_until || Date.parse(job.lease_until) <= Date.now()) return json({ detail:"Valid active job lease required" },409,headers);
+        const summary = String(p.action_summary || "Agent requests approval for a consequential action").slice(0,1000);
+        const changed = await env.DB.prepare("UPDATE agent_jobs SET status='waiting_approval',checkpoint_json=?,lease_owner=NULL,lease_until=NULL,updated_at=? WHERE id=? AND user_id=? AND status='running' AND lease_owner=?")
+          .bind(boundedJson({ ...JSON.parse(job.checkpoint_json), approval_request:summary },16000),timestamp,jobId,user.sub,owner).run();
+        if (changed.meta?.changes !== 1) return json({ detail:"Job state changed; reload and retry" },409,headers);
+        await event(env,user.sub,jobId,"job.approval_requested",{action_summary:summary});
+        return json({ id:jobId,status:"waiting_approval",action_summary:summary },202,headers);
+      }
+      if (action === "approval") {
+        if (job.status !== "waiting_approval") return json({ detail:"Job is not awaiting approval",status:job.status },409,headers);
+        const decision = String(p.decision || "");
+        if (decision !== "approve" && decision !== "deny") return json({ detail:"decision must be approve or deny" },422,headers);
+        const next = decision === "approve" ? "queued" : "cancelled";
+        const changed = await env.DB.prepare("UPDATE agent_jobs SET status=?,available_at=?,updated_at=? WHERE id=? AND user_id=? AND status='waiting_approval'")
+          .bind(next,timestamp,timestamp,jobId,user.sub).run();
+        if (changed.meta?.changes !== 1) return json({ detail:"Approval was already handled" },409,headers);
+        await event(env,user.sub,jobId,decision === "approve" ? "job.approved" : "job.denied");
+        return json({ id:jobId,status:next },200,headers);
+      }
       if (action === "claim") {
         const owner = String(p.worker_id || "").slice(0,120);
         if (!owner) return json({ detail: "worker_id is required" },422,headers);
