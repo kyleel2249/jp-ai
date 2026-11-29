@@ -62,7 +62,7 @@ jobs:
       - name: TypeScript validation
         working-directory: apps/android
         run: npx tsc --noEmit
-      - name: Configure Firebase Android credentials
+      - name: Configure Firebase client environment
         env:
           FIREBASE_ANDROID_GOOGLE_SERVICES_JSON: ${{ secrets.FIREBASE_ANDROID_GOOGLE_SERVICES_JSON }}
           FIREBASE_ANDROID_GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.FIREBASE_ANDROID_GOOGLE_SERVICES_JSON_BASE64 }}
@@ -73,7 +73,7 @@ jobs:
             printf '%s' "$FIREBASE_ANDROID_GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > /tmp/google-services.json
           else
             echo "FIREBASE_ANDROID_CONFIGURED=false" >> "$GITHUB_ENV"
-            echo "::warning::Firebase Android config secret is missing; building without native Firebase integration."
+            echo "::warning::Firebase Android config secret is missing; building without Firebase Authentication client configuration."
             exit 0
           fi
           python - <<'PY'
@@ -100,18 +100,11 @@ jobs:
               for key, value in values.items():
                   env.write(f"{key}={value}\n")
           PY
-          echo "JOPEARL_FIREBASE_ANDROID=true" >> "$GITHUB_ENV"
           echo "FIREBASE_ANDROID_CONFIGURED=true" >> "$GITHUB_ENV"
           echo "Validated Jopearl AI Firebase project and Android package."
       - name: Generate native Android project
         working-directory: apps/android
         run: npx expo prebuild --platform android --non-interactive --clean
-      - name: Install Firebase google-services.json
-        if: env.FIREBASE_ANDROID_CONFIGURED == 'true'
-        run: |
-          mkdir -p apps/android/android/app
-          cp /tmp/google-services.json apps/android/android/app/google-services.json
-          rm -f /tmp/google-services.json
       - name: Build self-contained release APK
         working-directory: apps/android/android
         run: ./gradlew --no-daemon --stacktrace assembleRelease
@@ -127,8 +120,7 @@ jobs:
           fi
           echo "Verified: compiled JavaScript bundle is packaged in the APK."
           if [ "$FIREBASE_ANDROID_CONFIGURED" = "true" ]; then
-            grep -q 'com.google.firebase' apk-contents.txt || true
-            echo "Firebase client configuration was validated and supplied to the JS bundle build."
+            echo "Firebase client configuration was validated and supplied to the JavaScript bundle build."
           fi
           file "$APK"
           du -h "$APK"

@@ -19,10 +19,10 @@ The repository intentionally does not commit `google-services.json`. Add it as a
 2. Open **Settings → Secrets and variables → Actions**.
 3. Select **New repository secret**.
 4. Set the name to `FIREBASE_ANDROID_GOOGLE_SERVICES_JSON`.
-5. On Android, open a trusted Base64 encoder, paste the complete contents of the downloaded `google-services.json` file into the secret (including its JSON braces). GitHub Actions repository secrets support multiline values; no Base64 conversion is needed.
+5. On Android, open the downloaded `google-services.json` file in a text viewer, copy its complete contents (including the opening and closing braces), and paste that raw JSON into the secret value. GitHub Actions repository secrets support multiline values; do not Base64-encode it.
 6. Save the secret.
 
-Do not commit the JSON file, paste it into source code, or add it to an ordinary workflow variable. The API key inside this file is a Firebase client key, not a server credential; restrict its Google Cloud API key usage to the intended Android app and APIs.
+Do not commit the JSON file, paste it into source code, or add it to an ordinary workflow variable. The API key inside this file is a Firebase client key, not a server credential. Restrict its API usage to the Firebase Authentication / Identity Toolkit and Secure Token APIs. Do not add Android application restrictions until the release signing certificate fingerprint is configured for this REST client.
 
 ## Build behaviour
 
@@ -30,14 +30,24 @@ When the secret is present, the Android APK workflow:
 
 - Decodes the configuration into a temporary runner file.
 - Verifies project ID `jopearl-ai` and package `com.jpai.platform`.
-- Enables the Google Services Gradle plugin and Firebase BoM/auth SDK through the Expo config plugin.
-- Copies the JSON into the generated app module before the release build.
-- Does not commit the generated native project or Firebase JSON.
+- Extracts the Firebase Web API key and project identity for the JavaScript Firebase Authentication REST client.
+- Supplies the values as Expo public build-time variables; the API key is a client identifier, not a server credential.
+- Does not commit the generated Firebase JSON or build-time environment values.
 
-If the secret is absent, the workflow warns and builds without Firebase Gradle integration. A successful APK build in that mode does not prove Firebase is configured.
+If the secret is absent, the workflow warns and builds without Firebase Authentication client configuration. A successful APK build in that mode does not prove Firebase is configured.
 
-## Authentication follow-through
+## Enable Email/Password authentication
 
-Enabling the native Firebase Authentication SDK is not by itself a complete sign-in implementation. The app still needs client authentication screens and token handling, while the FastAPI backend must verify Firebase ID tokens using the Firebase project identity. Enable Email/Password and any additional sign-in providers in Firebase Console before testing those flows.
+The Android app now includes registration, sign-in, password reset and persistent Firebase sessions. Before testing:
+
+1. Open Firebase Console and select project `jopearl-ai`.
+2. Open **Authentication → Sign-in method**.
+3. Enable **Email/Password** (the email/password option, not email link).
+4. Save the provider settings.
+5. Keep **Phone** authentication disabled; it uses SMS and is outside the $0 plan.
+
+The app uses Firebase Authentication's supported Identity Toolkit and Secure Token REST endpoints. It stores the refresh-token session using Expo SecureStore (Android Keystore encryption), refreshes short-lived ID tokens, and sends ID tokens to the backend as Bearer tokens. Conversation content is cached separately in AsyncStorage for offline access. This avoids bundling unused Firestore and gRPC packages. The Android APK workflow extracts the public Firebase client settings from the GitHub Actions JSON secret at build time and embeds them into the app bundle. No API key or JSON file is committed.
+
+The app sends Firebase ID tokens as Bearer tokens when `EXPO_PUBLIC_API_BASE_URL` is configured. No hosted API/database has been provisioned under the $0 policy, so remote conversation synchronisation remains inactive until a compliant host is selected. Local conversation storage is available in the meantime.
 
 Never put Firebase Admin service-account credentials, provider API keys, database passwords, or other server secrets in the Android app or `google-services.json`.

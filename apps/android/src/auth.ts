@@ -1,0 +1,185 @@
+import * as SecureStore from "expo-secure-store";
+
+type StoredSession = {
+  uid: string;
+  email: string | null;
+  idToken: string;
+  refreshToken: string;
+  expiresAt: number;
+};
+export type SessionUser = {
+  uid: string;
+  email: string | null;
+  getIdToken: () => Promise<string>;
+};
+
+const apiKey = process.env.EXPO_PUBLIC_FIREBASE_API_KEY || "";
+const projectId = process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID || "jopearl-ai";
+const configured = Boolean(apiKey && projectId);
+const SESSION_KEY = "jopearl:firebase-session:v1";
+let current: StoredSession | null = null;
+let restoreTask: Promise<SessionUser | null> | null = null;
+const listeners = new Set<(user: SessionUser | null) => void>();
+
+export const firebaseConfigured = configured;
+
+function publish() {
+  const user = current ? createUser() : null;
+  listeners.forEach(listener => listener(user));
+}
+function createUser(): SessionUser {
+  const record = current!;
+  return {
+    uid: record.uid,
+    email: record.email,
+    getIdToken: async () => {
+      if (!current) throw new Error("Your session has ended. Sign in again.");
+      if (current.expiresAt <= Date.now() + 60_000) await refreshSession();
+      if (!current) throw new Error("Your session has expired. Sign in again.");
+      return current.idToken;
+    },
+  };
+}
+function requireConfig() {
+  if (!configured) {
+    const error = new Error("Firebase is not configured in this build. Add the Firebase Android configuration secret and rebuild.") as Error & { code: string };
+    error.code = "auth/configuration-not-found";
+    throw error;
+  }
+}
+function authError(message: string) {
+  const normalized = message.toUpperCase();
+  const mapping: Record<string, string> = {
+    EMAIL_EXISTS: "auth/email-already-in-use",
+    INVALID_EMAIL: "auth/invalid-email",
+    WEAK_PASSWORD: "auth/weak-password",
+    INVALID_LOGIN_CREDENTIALS: "auth/invalid-credential",
+    EMAIL_NOT_FOUND: "auth/invalid-credential",
+    INVALID_PASSWORD: "auth/invalid-credential",
+    USER_DISABLED: "auth/user-disabled",
+    TOO_MANY_ATTEMPTS_TRY_LATER: "auth/too-many-requests",
+    OPERATION_NOT_ALLOWED: "auth/operation-not-allowed",
+    API_KEY_INVALID: "auth/configuration-not-found",
+    NETWORK_REQUEST_FAILED: "auth/network-request-failed",
+  };
+  const code = Object.keys(mapping).find(key => normalized.includes(key));
+  const error = new Error(code ? mapping[code] : message) as Error & { code: string };
+  error.code = code ? mapping[code] : "auth/unknown";
+  return error;
+}
+async function firebaseRequest<T>(endpoint: string, body: Record<string, string | boolean>) {
+  requireConfig();
+  let response: Response;
+  try {
+    response = await fetch(`https://identitytoolkit.googleapis.com/v1/${endpoint}?key=${apiKey}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    const error = new Error("Network request failed. Check your connection.") as Error & { code: string };
+    error.code = "auth/network-request-failed";
+    throw error;
+  }
+  const data = await response.json() as T & { error?: { message?: string } };
+  if (!response.ok) throw authError(data.error?.message || "Authentication request failed.");
+  return data;
+}
+async function persist(record: StoredSession | null) {
+  current = record;
+  if (record) await SecureStore.setItemAsync(SESSION_KEY, JSON.stringify(record));
+  else await SecureStore.deleteItemAsync(SESSION_KEY);
+  publish();
+}
+async function refreshSession() {
+  const previous = current;
+  if (!previous) return;
+  let response: Response;
+  try {
+    response = await fetch(`https://securetoken.googleapis.com/v1/token?key=${apiKey}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: `grant_type=refresh_token&refresh_token=${encodeURIComponent(previous.refreshToken)}`,
+    });
+  } catch {
+    throw authError("NETWORK_REQUEST_FAILED");
+  }
+  const data = await response.json() as {
+    user_id?: string; id_token?: string; refresh_token?: string; expires_in?: string;
+    error?: { message?: string };
+  };
+  if (!response.ok || !data.id_token || !data.refresh_token || !data.user_id) {
+    const failure = authError(data.error?.message || "Session refresh failed.");
+    if (failure.code !== "auth/network-request-failed") await persist(null);
+    throw failure;
+  }
+  // A logout or newer refresh may have completed while this request was in flight.
+  if (!current || current.refreshToken !== previous.refreshToken) return;
+  await persist({
+    uid: data.user_id,
+    email: previous.email,
+    idToken: data.id_token,
+    refreshToken: data.refresh_token,
+    expiresAt: Date.now() + Number(data.expires_in || 3600) * 1000,
+  });
+}
+async function restoreSession(): Promise<SessionUser | null> {
+  if (!configured) return null;
+  try {
+    const raw = await SecureStore.getItemAsync(SESSION_KEY);
+    if (!raw) return null;
+    current = JSON.parse(raw) as StoredSession;
+    if (!current.uid || !current.refreshToken || !current.idToken) throw new Error("Invalid session");
+    if (current.expiresAt <= Date.now() + 60_000) await refreshSession();
+    return current ? createUser() : null;
+  } catch (error) {
+    const code = (error as { code?: string })?.code;
+    if (code === "auth/network-request-failed" && current) return createUser();
+    current = null;
+    await SecureStore.deleteItemAsync(SESSION_KEY).catch(() => undefined);
+    return null;
+  }
+}
+function ensureRestored() {
+  if (!restoreTask) restoreTask = restoreSession();
+  return restoreTask;
+}
+export function onAuthStateChanged(callback: (user: SessionUser | null) => void) {
+  listeners.add(callback);
+  void ensureRestored().then(user => {
+    if (listeners.has(callback)) callback(user);
+  });
+  return () => { listeners.delete(callback); };
+}
+async function acceptAuthResponse(data: {
+  localId: string; email?: string; idToken: string; refreshToken: string; expiresIn: string;
+}) {
+  await persist({
+    uid: data.localId,
+    email: data.email || null,
+    idToken: data.idToken,
+    refreshToken: data.refreshToken,
+    expiresAt: Date.now() + Number(data.expiresIn || 3600) * 1000,
+  });
+}
+export async function signIn(email: string, password: string) {
+  await ensureRestored();
+  const data = await firebaseRequest<{
+    localId: string; email?: string; idToken: string; refreshToken: string; expiresIn: string;
+  }>("accounts:signInWithPassword", { email, password, returnSecureToken: true });
+  await acceptAuthResponse(data);
+}
+export async function signUp(email: string, password: string) {
+  await ensureRestored();
+  const data = await firebaseRequest<{
+    localId: string; email?: string; idToken: string; refreshToken: string; expiresIn: string;
+  }>("accounts:signUp", { email, password, returnSecureToken: true });
+  await acceptAuthResponse(data);
+}
+export async function resetPassword(email: string) {
+  await firebaseRequest("accounts:sendOobCode", { requestType: "PASSWORD_RESET", email });
+}
+export async function logOut() {
+  restoreTask = Promise.resolve(null);
+  await persist(null);
+}

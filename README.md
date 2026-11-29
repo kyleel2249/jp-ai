@@ -11,8 +11,8 @@ Jopearl AI is an independent, Android-first AI ecosystem. It will combine multip
 - **Android:** React Native, Expo SDK 58 and TypeScript.
 - **API:** Python, FastAPI and Pydantic.
 - **Identity:** Firebase Authentication, verified by the backend.
-- **Data:** PostgreSQL with pgvector; Redis for ephemeral state.
-- **Cloud direction:** Cloud Run, Cloud Storage, Cloud Tasks/Pub/Sub, Secret Manager and Firebase Cloud Messaging.
+- **Data:** PostgreSQL-compatible storage with pgvector where supported; cache is optional.
+- **Hosting policy:** Firebase Spark for identity, GitHub Actions for CI, and only independently verified no-card free hosting/database plans. No paid Google Cloud resources are part of the active design.
 - **Delivery:** GitHub Actions; Android release APK built in the cloud and uploaded as a downloadable workflow artifact.
 
 The platform is hybrid by design: integrate capable hosted and open-weight models first, own the orchestration and agent infrastructure, then develop and evaluate adapted open models over time. Provider credentials remain server-side.
@@ -63,4 +63,4 @@ Never commit API keys, Firebase service-account files, production environment fi
 
 ## Project status
 
-The backend foundation and CI checks are in place. Firebase project provisioning, production cloud resources, provider credentials and a production-signed APK are not yet configured. See [Phase 1](docs/development/phase-1.md).
+The backend foundation and CI checks are in place. Firebase Authentication provider enablement, Android sign-in UI, a compliant hosted API/database, provider credentials and production signing still require completion. The GCP Terraform directory is an inactive historical reference and must not be applied under the $0 policy. See [Phase 1](docs/development/phase-1.md) and [free-tier architecture](docs/architecture/free-tier.md).

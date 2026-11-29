@@ -7,14 +7,37 @@
     "userInterfaceStyle": "dark",
     "scheme": "jopearlai",
     "plugins": [
-      "./plugins/withFirebaseAndroid"
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/jopearl-splash.png",
+          "imageWidth": 180,
+          "resizeMode": "contain",
+          "backgroundColor": "#090B18",
+          "dark": {
+            "backgroundColor": "#090B18"
+          }
+        }
+      ],
+      [
+        "expo-secure-store",
+        {
+          "configureAndroidBackup": true
+        }
+      ]
     ],
     "android": {
       "package": "com.jpai.platform",
       "versionCode": 1,
       "adaptiveIcon": {
+        "foregroundImage": "./assets/jopearl-icon.png",
         "backgroundColor": "#090B18"
-      }
-    }
+      },
+      "icon": "./assets/jopearl-icon.png"
+    },
+    "web": {
+      "favicon": "./assets/favicon.svg"
+    },
+    "icon": "./assets/jopearl-icon.png"
   }
 }

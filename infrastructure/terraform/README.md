@@ -1,41 +1,16 @@
-# Jopearl AI production infrastructure
+# Cloud infrastructure — disabled by policy
 
-This directory is the infrastructure-as-code foundation for Google Cloud. It is intentionally not applied automatically: provisioning Cloud SQL, Memorystore, Cloud Run, networking and storage can incur recurring charges.
+## DO NOT APPLY
 
-## Prerequisites
+Jopearl AI has a permanent **$0 / no-billing** operating requirement. This directory intentionally contains no executable Terraform configuration. The former Google Cloud configuration was removed from the active tree because Cloud Run, Cloud SQL, Memorystore, Artifact Registry, Secret Manager, networking and related resources can require billing and create recurring charges.
 
-- A Google Cloud project with billing enabled.
-- APIs enabled by a project administrator: IAM, IAM Credentials, STS, Service Usage, Cloud Run, Artifact Registry, Cloud SQL Admin, Compute, Memorystore, Secret Manager and Cloud Storage.
-- Terraform 1.7 or later.
-- An operator identity allowed to create the resources in the plan.
+Do not recreate paid resource definitions here, attach a billing account, or run `terraform apply`. Historical infrastructure design can be reviewed in Git history, but it is not an approved deployment plan.
 
-The Firebase project ID supplied for Jopearl AI is `jopearl-ai`. Confirm that this is also the intended Google Cloud resource project and that billing is enabled before applying.
+## Current allowed foundation
 
-## Planned resources
+- Firebase Authentication on the Spark plan, without phone/SMS authentication.
+- Public-repository GitHub Actions for CI and APK artifacts.
+- A backend and database provider only after official terms establish no card requirement, no paid overages or automatic upgrade, acceptable retention, and a safe pause-on-quota behaviour.
+- If no provider meets every condition, leave cloud synchronisation disabled rather than risk a bill or claim that persistence is available.
 
-The Terraform baseline will define:
-- GitHub Actions Workload Identity Federation (OIDC; no downloaded service-account key).
-- A least-privilege deployment service account.
-- Artifact Registry Docker repository.
-- Cloud SQL PostgreSQL with pgvector extension enabled by database migration.
-- Memorystore Redis.
-- Private VPC connectivity for managed data services.
-- Cloud Storage bucket with uniform bucket-level access and public access prevention.
-- Secret Manager secret containers (secret values are supplied separately).
-- Cloud Run service with runtime service account and secret references.
-
-## Safe deployment sequence
-
-1. Review the project ID, region, repository condition, machine sizing, retention and budget.
-2. Run `terraform init` and `terraform validate`.
-3. Run `terraform plan` and inspect every resource and estimated cost.
-4. Apply only after the project owner approves the plan and billing impact.
-5. Populate secret versions using a secure operator workflow; never commit secret values.
-6. Build and push the backend container to Artifact Registry.
-7. Deploy Cloud Run, apply Alembic migrations through a controlled one-off job, then test `/health` and `/ready`.
-
-Do not enable public database ingress. Do not place service-account JSON keys, API keys, database passwords or secret values in Terraform variables, state, GitHub files or Android resources.
-
-## Current status
-
-This is a reviewed source configuration, not a deployed environment. A successful Terraform plan/apply and live endpoint checks are required before production infrastructure can be marked complete.
+This workflow checks that no active `.tf` files have been introduced.
