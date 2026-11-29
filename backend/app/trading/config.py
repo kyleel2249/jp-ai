@@ -3,7 +3,7 @@
 from dataclasses import asdict, dataclass, field, fields
 from math import isfinite
 
-from app.trading.strategies import STRATEGIES
+from app.trading.strategies import DEFAULT_STRATEGIES, STRATEGIES
 
 # field: (lowest, highest)
 LIMITS = {
@@ -48,7 +48,7 @@ class BotConfig:
     partial_fraction: float = 0.5
     max_hold_bars: int = 30
     min_votes: int = 1
-    strategies: list[str] = field(default_factory=lambda: list(STRATEGIES))
+    strategies: list[str] = field(default_factory=lambda: list(DEFAULT_STRATEGIES))
 
     def __post_init__(self) -> None:
         for name, (low, high) in LIMITS.items():
