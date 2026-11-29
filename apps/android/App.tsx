@@ -4,7 +4,7 @@ import {
   SafeAreaView, ScrollView, Share, StatusBar, StyleSheet, AppState, Text, TextInput, View, Modal,
 } from "react-native";
 import { onAuthStateChanged, signIn, signUp, resetPassword, logOut, firebaseConfigured, sessionIsSaved, type SessionUser } from "./src/auth";
-import { apiConfigured, listRemoteConversations, getRemoteConversation, createRemoteConversation, appendRemoteMessage, deleteRemoteConversation, renameRemoteConversation, generateAssistantResponse, dispatchAgent, listMemories, createMemory, updateMemory, deleteMemory, listProviderPresets, listProviderCredentials, addProviderCredential, updateProviderCredential, deleteProviderCredential, uploadRuntimeFile, listRuntimeFiles, deleteRuntimeFile, exportRuntimeFile, runtimeFileDownloadUrl, listMcpApprovals, decideMcpApproval, askAboutRuntimeImage, type McpApproval, type RuntimeFile, type SpecialistAgent, type MemoryKind, type UserMemory, type ProviderId, type ProviderPreset, type ProviderCredential, type JPAlphaMode } from "./src/api";
+import { apiConfigured, listRemoteConversations, getRemoteConversation, createRemoteConversation, appendRemoteMessage, deleteRemoteConversation, renameRemoteConversation, generateAssistantResponse, dispatchAgent, listMemories, createMemory, updateMemory, deleteMemory, listProviderPresets, listProviderCredentials, addProviderCredential, updateProviderCredential, deleteProviderCredential, uploadRuntimeFile, listRuntimeFiles, deleteRuntimeFile, exportRuntimeFile, runtimeFileDownloadUrl, listMcpApprovals, decideMcpApproval, askAboutRuntimeImage, transcribeRuntimeAudio, type McpApproval, type RuntimeFile, type SpecialistAgent, type MemoryKind, type UserMemory, type ProviderId, type ProviderPreset, type ProviderCredential, type JPAlphaMode } from "./src/api";
 import { createSyncEngine, pendingCount, type SyncApi } from "./src/sync";
 import TradingScreen from "./src/TradingScreen";
 import MediaStudio from "./MediaStudio";
@@ -74,6 +74,11 @@ export default function App() {
   const [visionPrompt, setVisionPrompt] = useState("Describe this image and explain the important visible details.");
   const [visionAnswer, setVisionAnswer] = useState("");
   const [visionLoading, setVisionLoading] = useState(false);
+  const [audioFile, setAudioFile] = useState<RuntimeFile | null>(null);
+  const [audioTranscript, setAudioTranscript] = useState("");
+  const [audioVtt, setAudioVtt] = useState("");
+  const [audioLoading, setAudioLoading] = useState(false);
+  const [audioError, setAudioError] = useState("");
   const [renameId, setRenameId] = useState<string | null>(null);
   const [renameTitle, setRenameTitle] = useState("");
   const [screen, setScreen] = useState<Screen>("auth");
@@ -390,6 +395,38 @@ export default function App() {
       .catch(() => Alert.alert("Could not share", "This conversation could not be shared."));
   };
 
+  const transcribeAudioFile = async () => {
+    if (!user || !audioFile || audioLoading) return;
+    setAudioLoading(true); setAudioError(""); setAudioTranscript(""); setAudioVtt("");
+    try {
+      const result = await transcribeRuntimeAudio(await user.getIdToken(), audioFile.id);
+      setAudioTranscript(result.text); setAudioVtt(result.vtt || "");
+    } catch (error) {
+      const status = (error as { status?: number })?.status;
+      setAudioError(status === 503
+        ? "Audio transcription is disabled until AI_AUDIO_TRANSCRIPTION_ENABLED is enabled in Cloudflare. Whisper usage is metered."
+        : "Transcription failed. Use a supported audio file under 2 MB and retry.");
+    } finally { setAudioLoading(false); }
+  };
+
+  const exportAudioTranscript = async () => {
+    if (!audioTranscript || !audioFile) return;
+    const filename = (audioFile.filename.replace(/\.[^.]+$/,"").replace(/[^a-zA-Z0-9_-]/g,"-").slice(0,48) || "transcript") + ".txt";
+    try {
+      if (user && apiConfigured) {
+        const saved = await exportRuntimeFile(await user.getIdToken(), { filename, mime_type:"text/plain", content:audioTranscript });
+        await downloadLibraryFile(saved);
+      } else {
+        const directory = FileSystem.cacheDirectory || FileSystem.documentDirectory;
+        if (!directory) throw new Error("No writable export directory");
+        const uri = directory + Date.now() + "-" + filename;
+        await FileSystem.writeAsStringAsync(uri,audioTranscript,{encoding:FileSystem.EncodingType.UTF8});
+        if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(uri,{mimeType:"text/plain",dialogTitle:"Export transcript"});
+      }
+      Alert.alert("Transcript exported","The transcript was saved as a TXT file.");
+    } catch { Alert.alert("Export failed","Could not export the transcript."); }
+  };
+
   const askAboutImage = async () => {
     if (!user || !visionFile || !visionPrompt.trim() || visionLoading) return;
     setVisionLoading(true); setVisionAnswer("");
@@ -682,7 +719,7 @@ export default function App() {
             <ScrollView style={{ maxHeight: 420 }} keyboardShouldPersistTaps="handled">
               {runtimeFiles.map(item => <View key={item.id} style={styles.conversation}>
                 <View style={styles.flex}><Text style={styles.conversationTitle} numberOfLines={2}>{item.filename}</Text><Text style={styles.conversationMeta}>{(item.size_bytes / 1024).toFixed(1)} KB · {item.status} · {item.mime_type}</Text></View>
-                {["image/jpeg","image/png","image/webp"].includes(item.mime_type) && <Pressable onPress={() => { setVisionFile(item); setVisionPrompt("Describe this image and explain the important visible details."); setVisionAnswer(""); }} hitSlop={8}><Text style={styles.memoryClose}>ASK</Text></Pressable>}<Pressable onPress={() => void downloadLibraryFile(item)} hitSlop={8}><Text style={styles.memoryClose}>↓</Text></Pressable>
+                {["image/jpeg","image/png","image/webp"].includes(item.mime_type) && <Pressable onPress={() => { setVisionFile(item); setVisionPrompt("Describe this image and explain the important visible details."); setVisionAnswer(""); }} hitSlop={8}><Text style={styles.memoryClose}>ASK</Text></Pressable>}{["audio/mpeg","audio/wav","audio/webm","audio/ogg","audio/mp4","audio/aac"].includes(item.mime_type) && <Pressable onPress={() => { setAudioFile(item); setAudioTranscript(""); setAudioVtt(""); setAudioError(""); }} hitSlop={8}><Text style={styles.memoryClose}>STT</Text></Pressable>}<Pressable onPress={() => void downloadLibraryFile(item)} hitSlop={8}><Text style={styles.memoryClose}>↓</Text></Pressable>
                 <Pressable onPress={() => removeLibraryFile(item)} hitSlop={8}><Text style={styles.delete}>×</Text></Pressable>
               </View>)}
               {!fileLibraryLoading && runtimeFiles.length === 0 && <Text style={styles.muted}>No files yet. Attach a document in chat or export a conversation.</Text>}
@@ -723,6 +760,20 @@ export default function App() {
             {visionLoading && <ActivityIndicator color="#9B8CFF" />}
             {!!visionAnswer && <ScrollView style={{maxHeight:250}}><Text style={styles.noticeText}>{visionAnswer}</Text></ScrollView>}
             <Pressable onPress={() => setVisionFile(null)} style={styles.modalCancel}><Text style={styles.modalCancelText}>Close</Text></Pressable>
+          </View>
+        </View>
+      </Modal>
+      <Modal visible={Boolean(audioFile)} transparent animationType="slide" onRequestClose={() => setAudioFile(null)}>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Audio transcription</Text>
+            <Text style={styles.noticeText}>{audioFile?.filename} · Whisper large-v3-turbo · maximum 2 MB</Text>
+            <Pressable onPress={() => void transcribeAudioFile()} disabled={audioLoading} style={[styles.primary,audioLoading&&styles.disabled]}><Text style={styles.primaryText}>{audioLoading?"Transcribing…":"Transcribe audio"}</Text></Pressable>
+            {audioLoading && <ActivityIndicator color="#9B8CFF" />}
+            {!!audioError && <Text style={styles.error}>{audioError}</Text>}
+            {!!audioTranscript && <ScrollView style={{maxHeight:300}}><Text style={styles.noticeText}>{audioTranscript}</Text></ScrollView>}
+            {!!audioTranscript && <Pressable onPress={() => void exportAudioTranscript()} style={styles.modalSave}><Text style={styles.primaryText}>Export transcript TXT</Text></Pressable>}
+            <Pressable onPress={() => setAudioFile(null)} style={styles.modalCancel}><Text style={styles.modalCancelText}>Close</Text></Pressable>
           </View>
         </View>
       </Modal>
