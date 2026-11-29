@@ -130,3 +130,12 @@ test("backtest, walk-forward and multi-timeframe indicator APIs return bounded r
   r=await call(db,"u","/indicators/analyze","POST",{...body,risk_pct:.5});assert.equal(r.status,200);const report=await r.json();assert.equal(report.market.source,"binance");assert.equal(report.multi_timeframe.available_timeframes,3);assert.ok(report.pro_trader);assert.ok(report.pro_scalper);
  }finally{global.fetch=oldFetch;}
 });
+
+test("a data-gap halt requires an explicit reviewed reset before restarting",async()=>{
+ const db=new FakeD1(),body={name:"Gap",symbol:"BTCUSDT",asset_class:"perpetual"};
+ const r=await call(db,"u","/bots","POST",body),bot=await r.json(),row=db.bots[0],state=JSON.parse(row.state_json);
+ state.halt="data_gap";row.state_json=JSON.stringify(state);row.status="running";
+ let blocked=await call(db,"u","/bots/"+bot.id+"/start","POST",{});assert.equal(blocked.status,409);
+ const reset=await call(db,"u","/bots/"+bot.id+"/start?reset_halt=true","POST",{});
+ assert.equal(reset.status,200);assert.equal((await reset.json()).halt,null);
+});
