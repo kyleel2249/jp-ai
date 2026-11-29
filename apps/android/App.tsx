@@ -7,6 +7,7 @@ import { onAuthStateChanged, signIn, signUp, resetPassword, logOut, firebaseConf
 import { apiConfigured, listRemoteConversations, getRemoteConversation, createRemoteConversation, appendRemoteMessage, deleteRemoteConversation, renameRemoteConversation, generateAssistantResponse, dispatchAgent, listMemories, createMemory, updateMemory, deleteMemory, listProviderPresets, listProviderCredentials, addProviderCredential, updateProviderCredential, deleteProviderCredential, uploadRuntimeFile, listRuntimeFiles, deleteRuntimeFile, exportRuntimeFile, runtimeFileDownloadUrl, listMcpApprovals, decideMcpApproval, askAboutRuntimeImage, ocrRuntimeImage, transcribeRuntimeAudio, runCodeInterpreter, type McpApproval, type RuntimeFile, type SpecialistAgent, type MemoryKind, type UserMemory, type ProviderId, type ProviderPreset, type ProviderCredential, type JPAlphaMode } from "./src/api";
 import { createSyncEngine, pendingCount, type SyncApi } from "./src/sync";
 import TradingScreen from "./src/TradingScreen";
+import HomeDashboard from "./src/HomeDashboard";
 import MediaStudio from "./MediaStudio";
 import BrowserSession from "./src/BrowserSession";
 import McpConnections from "./src/McpConnections";
@@ -631,40 +632,39 @@ export default function App() {
         <Pressable onPress={() => Alert.alert("Account", user.email ?? user.uid, [{ text: "Close" }, { text: "Sign out", style: "destructive", onPress: () => void logOut() }])} style={styles.avatar}><Text style={styles.avatarText}>{(user.email ?? "J").slice(0,1).toUpperCase()}</Text></Pressable>
       </View>
       {screen === "home" ? (
-        <ScrollView contentContainerStyle={styles.home}>
-          <Text style={styles.eyebrow}>YOUR PERSONAL AI SPACE</Text>
-          <Text style={styles.homeTitle}>Good to see you.</Text>
-          <Text style={styles.subheading}>What would you like to work on?</Text>
-          {!sessionIsSaved() && <View style={styles.notice}><Text style={styles.noticeTitle}>Sign-in not saved on this device</Text><Text style={styles.noticeText}>You can keep working, but you will need to sign in again after closing the app.</Text></View>}
-          <Pressable accessibilityRole="button" style={styles.memoryShortcut} onPress={() => setAgentOpsOpen(true)}><Text style={styles.memoryShortcutIcon}>⌁</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>JP-Alpha operations</Text><Text style={styles.memoryShortcutSub}>Durable agent jobs, approvals, traces and evaluation metrics</Text></View><Text style={styles.arrow}>›</Text></Pressable>
-          <Pressable accessibilityRole="button" style={styles.memoryShortcut} onPress={() => setTradingOpen(true)}><Text style={styles.memoryShortcutIcon}>↗</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>Auto trading bot</Text><Text style={styles.memoryShortcutSub}>Paper scalping for forex, crypto, stocks, indices and perpetuals</Text></View><Text style={styles.arrow}>›</Text></Pressable>
-          {apiConfigured && <>
-            <Pressable style={styles.memoryShortcut} onPress={() => { setSandboxOpen(true); setSandboxResult(""); setSandboxFileIds([]); void refreshFileLibrary(); }}><Text style={styles.memoryShortcutIcon}>⌘</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>Python / JavaScript sandbox</Text><Text style={styles.memoryShortcutSub}>Run isolated code and export the output</Text></View><Text style={styles.arrow}>›</Text></Pressable>
-            <Pressable style={styles.memoryShortcut} onPress={openFileLibrary}><Text style={styles.memoryShortcutIcon}>⇩</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>File library</Text><Text style={styles.memoryShortcutSub}>Export, download, review and delete your private files</Text></View><Text style={styles.arrow}>›</Text></Pressable>
-            <Pressable style={styles.memoryShortcut} onPress={() => void openMcpApprovals()}><Text style={styles.memoryShortcutIcon}>✓</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>MCP action approvals</Text><Text style={styles.memoryShortcutSub}>Review external tool calls before they execute</Text></View><Text style={styles.arrow}>›</Text></Pressable>
-            
-            <Pressable style={styles.memoryShortcut} onPress={() => void openProviders()}><Text style={styles.memoryShortcutIcon}>⌘</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>AI provider connections</Text><Text style={styles.memoryShortcutSub}>Add multiple OpenAI, Grok, Gemini and other API keys</Text></View><Text style={styles.arrow}>›</Text></Pressable>
-            <Pressable style={styles.memoryShortcut} onPress={() => void openMemory()}><Text style={styles.memoryShortcutIcon}>✧</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>Personal memory</Text><Text style={styles.memoryShortcutSub}>Review and manage what Jopearl AI remembers</Text></View><Text style={styles.arrow}>›</Text></Pressable>
-          </>}
-          {apiConfigured && <Pressable accessibilityRole="button" style={styles.memoryShortcut} onPress={() => setMediaOpen(true)}><Text style={styles.memoryShortcutIcon}>✦</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>Media Studio</Text><Text style={styles.memoryShortcutSub}>Create AI images, product visuals, UGC scripts, narration and storyboards</Text></View><Text style={styles.arrow}>›</Text></Pressable>}
-          {apiConfigured && <Pressable accessibilityRole="button" style={styles.memoryShortcut} onPress={() => setBrowserOpen(true)}><Text style={styles.memoryShortcutIcon}>⌘</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>Interactive Browser</Text><Text style={styles.memoryShortcutSub}>Browse allowlisted websites with screenshots and explicit human approval</Text></View><Text style={styles.arrow}>›</Text></Pressable>}
-          {apiConfigured && <Pressable accessibilityRole="button" style={styles.memoryShortcut} onPress={() => setMcpOpen(true)}><Text style={styles.memoryShortcutIcon}>⇄</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>MCP Connections</Text><Text style={styles.memoryShortcutSub}>Verify MCP servers, approve OAuth scopes and revoke access</Text></View><Text style={styles.arrow}>›</Text></Pressable>}
-          <Pressable style={styles.newChat} onPress={createConversation}><Text style={styles.newChatIcon}>＋</Text><View style={styles.flex}><Text style={styles.newChatTitle}>Start a conversation</Text><Text style={styles.newChatSub}>Open a fresh workspace</Text></View><Text style={styles.arrow}>›</Text></Pressable>
-          <View style={styles.sectionRow}><Text style={styles.sectionTitle}>Recent conversations</Text><Text style={styles.count}>{total}</Text></View>
-          <Pressable accessibilityRole="button" disabled={!apiConfigured || syncState === "syncing"} onPress={() => void runSync()} style={styles.syncRow}><Text style={styles.syncText}>{syncLabel}</Text></Pressable>
-          {!!storageError && <Pressable accessibilityRole="button" onPress={() => setLoadAttempt(n => n + 1)} disabled={storageReady}><Text accessibilityLiveRegion="polite" style={styles.error}>{storageError}{storageReady ? "" : " Tap to try again."}</Text></Pressable>}
-          {total > 0 && <TextInput value={query} onChangeText={setQuery} placeholder="Search titles and messages" placeholderTextColor="#777D9A" accessibilityLabel="Search conversations" autoCorrect={false} style={styles.field} />}
-          {total === 0 ? <View style={styles.empty}><Text style={styles.emptyIcon}>✧</Text><Text style={styles.emptyTitle}>Your space is ready</Text><Text style={styles.muted}>Start a conversation. Your messages are saved on this device.</Text></View> :
-            visible.length === 0 ? <Text style={styles.muted}>No conversations match your search.</Text> :
-            visible.map(c => <Pressable key={c.id} onPress={() => openConversation(c.id)} onLongPress={() => { setRenameId(c.id); setRenameTitle(c.title); }} style={styles.conversation}><View style={styles.conversationIcon}><Text style={styles.conversationGlyph}>◈</Text></View><View style={styles.flex}><Text style={styles.conversationTitle} numberOfLines={1}>{c.title}</Text><Text style={styles.conversationMeta}>{c.messages.length} messages · {new Date(c.updatedAt).toLocaleDateString()}</Text></View><Pressable onPress={() => Alert.alert("Conversation actions", c.title, [
-              { text: "Share", onPress: () => shareConversation(c) },
-              { text: "Export Markdown", onPress: () => void exportConversationFile(c) },
-              { text: "Rename", onPress: () => { setRenameId(c.id); setRenameTitle(c.title); } },
-              { text: "Delete", style: "destructive", onPress: () => removeConversation(c.id) },
-            ], { cancelable: true })} hitSlop={12} accessibilityRole="button" accessibilityLabel={`Actions for ${c.title}`}><Text style={styles.delete}>⋯</Text></Pressable></Pressable>)
-          }
-          <View style={styles.notice}><Text style={styles.noticeTitle}>Phase 2 · Intelligence foundation</Text><Text style={styles.noticeText}>Choose a specialist in chat and manage saved memories. Live responses require an enabled server-side model provider.</Text></View>
-        </ScrollView>
+        <HomeDashboard
+          email={user.email ?? undefined}
+          syncLabel={syncLabel}
+          apiConfigured={apiConfigured}
+          onChat={createConversation}
+          onAgents={() => setAgentOpsOpen(true)}
+          onTrading={() => setTradingOpen(true)}
+          onResearch={() => { setSelectedAgent("research"); createConversation(); }}
+          onWorkflows={() => setAgentOpsOpen(true)}
+          onTools={() => { setSandboxOpen(true); setSandboxResult(""); setSandboxFileIds([]); void refreshFileLibrary(); }}
+          onFiles={openFileLibrary}
+          onMedia={() => setMediaOpen(true)}
+          onBrowser={() => setBrowserOpen(true)}
+          onMcp={() => setMcpOpen(true)}
+          onSettings={() => void openProviders()}
+          onAnalytics={() => setAgentOpsOpen(true)}
+        >
+          <>
+            <Pressable accessibilityRole="button" disabled={!apiConfigured || syncState === "syncing"} onPress={() => void runSync()} style={styles.syncRow}><Text style={styles.syncText}>{syncLabel}</Text></Pressable>
+            {!!storageError && <Pressable accessibilityRole="button" onPress={() => setLoadAttempt(n => n + 1)} disabled={storageReady}><Text accessibilityLiveRegion="polite" style={styles.error}>{storageError}{storageReady ? "" : " Tap to try again."}</Text></Pressable>}
+            {total > 0 && <TextInput value={query} onChangeText={setQuery} placeholder="Search titles and messages" placeholderTextColor="#777D9A" accessibilityLabel="Search conversations" autoCorrect={false} style={styles.field} />}
+            {total === 0 ? <View style={styles.empty}><Text style={styles.emptyIcon}>✧</Text><Text style={styles.emptyTitle}>Your space is ready</Text><Text style={styles.muted}>Start a conversation. Your messages are saved on this device.</Text></View> :
+              visible.length === 0 ? <Text style={styles.muted}>No conversations match your search.</Text> :
+              visible.map(c => <Pressable key={c.id} onPress={() => openConversation(c.id)} onLongPress={() => { setRenameId(c.id); setRenameTitle(c.title); }} style={styles.conversation}><View style={styles.conversationIcon}><Text style={styles.conversationGlyph}>◈</Text></View><View style={styles.flex}><Text style={styles.conversationTitle} numberOfLines={1}>{c.title}</Text><Text style={styles.conversationMeta}>{c.messages.length} messages · {new Date(c.updatedAt).toLocaleDateString()}</Text></View><Pressable onPress={() => Alert.alert("Conversation actions", c.title, [
+                { text: "Share", onPress: () => shareConversation(c) },
+                { text: "Export Markdown", onPress: () => void exportConversationFile(c) },
+                { text: "Rename", onPress: () => { setRenameId(c.id); setRenameTitle(c.title); } },
+                { text: "Delete", style: "destructive", onPress: () => removeConversation(c.id) },
+              ], { cancelable: true })} hitSlop={12} accessibilityRole="button" accessibilityLabel={`Actions for ${c.title}`}><Text style={styles.delete}>⋯</Text></Pressable></Pressable>)
+            }
+            <View style={styles.notice}><Text style={styles.noticeTitle}>Jopearl AI workspace</Text><Text style={styles.noticeText}>Your conversations remain private to your account. Live model responses and connected tools depend on the backend services enabled for this deployment.</Text></View>
+          </>
+        </HomeDashboard>
       ) : (
         <KeyboardAvoidingView style={styles.flex} behavior="padding">
           <View style={styles.chatHead}><Pressable onPress={() => setScreen("home")}><Text style={styles.back}>‹  Chats</Text></Pressable><Text style={styles.chatTitle} numberOfLines={1}>{active?.title ?? "Conversation"}</Text><Pressable disabled={!active} onPress={() => active && void exportConversationFile(active)}><Text style={styles.syncText}>EXPORT CONVERSATION ↓</Text></Pressable>{!!storageError && <Text style={styles.error}>{storageError}</Text>}{!!active?.remoteGone && <Text style={styles.syncText}>Removed from the server. This copy stays on this device.</Text>}</View>
