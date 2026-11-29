@@ -6,14 +6,14 @@ export default function BrowserSession({getToken,onClose}:Props){
  const [url,setUrl]=useState("https://example.com"),[selector,setSelector]=useState(""),[textValue,setTextValue]=useState(""),[session,setSession]=useState<BrowserSessionView|null>(null),[approvalId,setApprovalId]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState("");
  const run=async(fn:()=>Promise<BrowserSessionView>)=>{setBusy(true);setError("");try{const next=await fn();setSession(next);if(next.approval_id)setApprovalId(next.approval_id);}catch(e){setError(e instanceof Error?e.message:"Browser request failed. Check the OCI browser worker and host allowlist.");}finally{setBusy(false);}};
  const token=()=>getToken();
+ const browserSessionActionWithToken=async(action:"navigate"|"type"|"screenshot",data:any)=>browserSessionAction(await token(),session!.session_id,{action,...data});
+ const inspectBrowserSessionWithToken=async()=>inspectBrowserSession(await token(),session!.session_id);
  const create=()=>void run(async()=>{const r=await createBrowserSession(await token(),url);setApprovalId("");return r;});
  const navigate=()=>session&&void run(()=>browserSessionActionWithToken("navigate",{url}));
  const type=()=>session&&void run(()=>browserSessionActionWithToken("type",{selector,text:textValue}));
  const screenshot=()=>session&&void run(()=>inspectBrowserSessionWithToken());
  const handoff=()=>session&&void run(async()=>{const r=await requestBrowserHandoff(await token(),session.session_id);setApprovalId(r.approval_id);return r;});
  const approve=()=>session&&approvalId&&void run(async()=>{const r=await approveBrowserAction(await token(),session.session_id,{approval_id:approvalId,action:"click",selector});setApprovalId("");return r;});
- const browserSessionActionWithToken=async(action:"navigate"|"type"|"screenshot",data:any)=>browserSessionAction(await token(),session!.session_id,{action,...data});
- const inspectBrowserSessionWithToken=async()=>inspectBrowserSession(await token(),session!.session_id);
  const close=async()=>{if(session){try{await closeBrowserSession(await token(),session.session_id)}catch{}}setSession(null);setApprovalId("");onClose();};
  return <View style={s.root}>
   <View style={s.header}><View style={{flex:1}}><Text style={s.title}>Interactive browser</Text><Text style={s.sub}>Short-lived isolated session · human approval required for clicks</Text></View><Pressable onPress={()=>void close()}><Text style={s.close}>CLOSE</Text></Pressable></View>
