@@ -231,7 +231,7 @@ async def run_jp_alpha(payload: JPAlphaRequest, request: Request,
                     try:
                         content, model_name, usage, provider_name = await _complete(
                             messages, preferred_provider=preferred,
-                            candidate_pool=candidate_pool, timeout_seconds=30.0,
+                            candidate_pool=candidate_pool, timeout_seconds=27.0,
                         )
                         return {
                             "id": agent_id, "name": role["name"], "content": content,
@@ -275,7 +275,7 @@ async def run_jp_alpha(payload: JPAlphaRequest, request: Request,
             try:
                 final, final_model, final_usage, final_provider = await _complete(
                     synthesis_messages, preferred_provider=preferred,
-                    candidate_pool=candidate_pool, timeout_seconds=45.0,
+                    candidate_pool=candidate_pool, timeout_seconds=35.0,
                 )
                 break
             except HTTPException as exc:
