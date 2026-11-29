@@ -95,7 +95,7 @@ export async function getAiProviderStatus(token: string): Promise<{
 }
 
 
-export type SpecialistAgent = "general" | "research" | "writing" | "coding" | "analysis" | "planning" | "orchestrator";
+export type SpecialistAgent = "general" | "research" | "writing" | "coding" | "analysis" | "planning" | "orchestrator" | "software_delivery" | "frontend_experience";
 export type AgentDispatchResult = {
   id: string;
   agent: SpecialistAgent;
@@ -111,10 +111,13 @@ export type AgentDispatchResult = {
 export async function dispatchAgent(
   token: string, agent: SpecialistAgent, task: string, conversationId: string,
 ): Promise<AgentDispatchResult> {
-  const path = agent === "orchestrator" ? "/agents/orchestrate" : "/agents/dispatch";
+  const path = agent === "orchestrator" ? "/agents/orchestrate"
+    : agent === "software_delivery" || agent === "frontend_experience" ? "/agents/team-dispatch" : "/agents/dispatch";
   const body = agent === "orchestrator"
     ? { task, conversation_id: conversationId }
-    : { agent, task, conversation_id: conversationId };
+    : agent === "software_delivery" || agent === "frontend_experience"
+      ? { team: agent, task, conversation_id: conversationId }
+      : { agent, task, conversation_id: conversationId };
   const result = await request<AgentDispatchResult>(token, path, {
     method: "POST",
     body: JSON.stringify(body),
@@ -152,4 +155,33 @@ export async function updateMemory(
 }
 export async function deleteMemory(token: string, id: string): Promise<void> {
   await request<null>(token, "/memory/" + encodeURIComponent(id), { method: "DELETE" });
+}
+
+
+export type ProviderId = "openai" | "xai" | "gemini" | "groq" | "deepseek" | "mistral" | "openrouter";
+export type ProviderPreset = { id: ProviderId; name: string; base_url: string; model: string };
+export type ProviderCredential = {
+  id: string; provider: ProviderId; provider_name: string; label: string; model: string;
+  enabled: boolean; is_default: boolean; masked_key: string; last_used_at: string | null;
+  created_at: string;
+};
+export async function listProviderPresets(token: string): Promise<ProviderPreset[]> {
+  const result = await request<{ providers: ProviderPreset[] }>(token, "/ai/providers");
+  return result?.providers ?? [];
+}
+export async function listProviderCredentials(token: string): Promise<ProviderCredential[]> {
+  const result = await request<{ items: ProviderCredential[] }>(token, "/ai/credentials");
+  return result?.items ?? [];
+}
+export async function addProviderCredential(
+  token: string, data: { provider: ProviderId; label: string; api_key: string; model?: string; make_default: boolean },
+): Promise<ProviderCredential> {
+  const result = await request<ProviderCredential>(token, "/ai/credentials", {
+    method: "POST", body: JSON.stringify(data),
+  });
+  if (!result) throw new ApiError(503);
+  return result;
+}
+export async function deleteProviderCredential(token: string, id: string): Promise<void> {
+  await request<null>(token, "/ai/credentials/" + encodeURIComponent(id), { method: "DELETE" });
 }
