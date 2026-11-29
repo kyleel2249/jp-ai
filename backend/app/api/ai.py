@@ -5,6 +5,7 @@ unless explicitly configured; it never fabricates an assistant response.
 """
 from __future__ import annotations
 
+import binascii
 import logging
 import time
 from datetime import UTC, datetime
@@ -13,6 +14,7 @@ from typing import Annotated
 from uuid import UUID
 
 import httpx
+from cryptography.exceptions import InvalidTag
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -100,7 +102,7 @@ async def _complete(messages: list[dict[str, str]], db: AsyncSession | None = No
             try:
                 candidates.append({"provider": row.provider, "key": decrypt_provider_key(row.encrypted_key),
                                    "model": row.model, "base_url": row.base_url, "row": row})
-            except Exception as exc:  # corrupt ciphertext or missing encryption configuration
+            except (ValueError, TypeError, binascii.Error, InvalidTag, HTTPException) as exc:  # corrupt ciphertext or missing encryption configuration
                 logger.error("Provider credential could not be decrypted id=%s error=%s",
                              row.id, type(exc).__name__)
     if settings.ai_api_key and settings.ai_model:
