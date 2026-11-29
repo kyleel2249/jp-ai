@@ -8,7 +8,8 @@ export type OrderFlowSnapshot = {
   volume_delta: { buy_initiated: number; sell_initiated: number; delta: number; delta_pct: number };
   absorption: { side: "buy"|"sell"|null; strength: number; explanation: string };
   rejection: { side: "bullish"|"bearish"|null; detected: boolean; explanation: string };
-  trend: { intervals: Record<string,"bullish"|"bearish"|"neutral">; aligned: "bullish"|"bearish"|"mixed"|"neutral" };\n  regime: { state: "trending_bullish"|"trending_bearish"|"range"|"high_volatility"|"compression"|"transition"|"insufficient_data"; efficiency_ratio: number; volatility_ratio: number; atr_pct: number; explanation: string };
+  trend: { intervals: Record<string,"bullish"|"bearish"|"neutral">; aligned: "bullish"|"bearish"|"mixed"|"neutral" };
+  regime: { state: "trending_bullish"|"trending_bearish"|"range"|"high_volatility"|"compression"|"transition"|"insufficient_data"; efficiency_ratio: number; volatility_ratio: number; atr_pct: number; explanation: string };
   signal: { side: "long"|"short"|"none"; confidence: number; qualified: boolean; reasons: string[] };
   risk: { engine_required: true; risk_per_trade_pct: number; max_daily_loss_pct: number; max_drawdown_pct: number; execution: "disabled"; note: string };
 };
