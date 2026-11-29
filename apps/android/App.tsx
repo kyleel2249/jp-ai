@@ -249,9 +249,9 @@ export default function App() {
         }
         const token = await user.getIdToken();
         const attachmentIds = pendingAttachments.map(file => file.id);
-        const answer = selectedAgent === "general" || attachmentIds.length > 0
+        const answer = selectedAgent === "general"
           ? await generateAssistantResponse(token, latest.remoteId, content, messageId, attachmentIds)
-          : await dispatchAgent(token, selectedAgent, content, latest.remoteId, jpAlphaMode);
+          : await dispatchAgent(token, selectedAgent, content, latest.remoteId, jpAlphaMode, attachmentIds);
         const remoteMessageId = "message_id" in answer ? answer.message_id : answer.id;
         const answerTime = answer.created_at || new Date().toISOString();
         update(items => items.map(item => item.id !== conversationId ? item : ({
