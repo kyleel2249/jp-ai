@@ -118,3 +118,38 @@ def ocr(body:OCRRequest,authorization:str=Header(default="")):
                 output.append(f"[Page {index}]\n"+text[:12000])
             return {"status":"succeeded","pages_processed":len(pages),"text":"\n\n".join(output)[:40000],"engine":"tesseract-ocr"}
     finally: slots.release()
+
+class ExtractAudioRequest(BaseModel):
+    source_url:str=Field(min_length=12,max_length=4096)
+    duration_seconds:int=Field(default=120,ge=1,le=120)
+
+@app.post("/v1/extract-audio")
+def extract_audio(body:ExtractAudioRequest,authorization:str=Header(default="")):
+    authorized(authorization)
+    if not ALLOWED: raise HTTPException(503,"audio_source_allowlist_unconfigured")
+    source_allowed(body.source_url)
+    if not slots.acquire(blocking=False): raise HTTPException(429,"renderer_busy")
+    try:
+        with tempfile.TemporaryDirectory(prefix="jp-audio-") as tmp:
+            src=Path(tmp)/"input.media";dst=Path(tmp)/"audio.mp3"
+            try:
+                with requests.get(body.source_url,stream=True,timeout=(5,25),allow_redirects=False) as response:
+                    if response.status_code!=200: raise HTTPException(502,"source_download_failed")
+                    if int(response.headers.get("content-length","0") or 0)>MAX_BYTES: raise HTTPException(413,"source_too_large")
+                    total=0
+                    with src.open("wb") as out:
+                        for chunk in response.iter_content(1024*1024):
+                            if not chunk: continue
+                            total+=len(chunk)
+                            if total>MAX_BYTES: raise HTTPException(413,"source_too_large")
+                            out.write(chunk)
+            except requests.RequestException: raise HTTPException(502,"source_fetch_unavailable")
+            try:
+                subprocess.run(["ffmpeg","-nostdin","-hide_banner","-loglevel","error","-y","-i",str(src),"-vn","-t",str(body.duration_seconds),"-ac","1","-ar","16000","-b:a","48k","-f","mp3",str(dst)],capture_output=True,timeout=90,check=True)
+            except subprocess.TimeoutExpired: raise HTTPException(504,"audio_extract_timeout")
+            except subprocess.CalledProcessError: raise HTTPException(422,"audio_extract_failed")
+            audio=dst.read_bytes()
+            if not audio or len(audio)>2*1024*1024: raise HTTPException(413,"audio_extract_size_limit")
+            import base64
+            return {"status":"succeeded","audio_base64":base64.b64encode(audio).decode("ascii"),"mime_type":"audio/mpeg","duration_limit_seconds":body.duration_seconds,"size_bytes":len(audio)}
+    finally: slots.release()
