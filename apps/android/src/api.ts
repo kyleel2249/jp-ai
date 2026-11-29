@@ -185,3 +185,13 @@ export async function addProviderCredential(
 export async function deleteProviderCredential(token: string, id: string): Promise<void> {
   await request<null>(token, "/ai/credentials/" + encodeURIComponent(id), { method: "DELETE" });
 }
+
+export async function updateProviderCredential(
+  token: string, id: string, changes: { enabled?: boolean; make_default?: boolean },
+): Promise<ProviderCredential> {
+  const result = await request<ProviderCredential>(token, "/ai/credentials/" + encodeURIComponent(id), {
+    method: "PATCH", body: JSON.stringify(changes),
+  });
+  if (!result) throw new ApiError(503);
+  return result;
+}
