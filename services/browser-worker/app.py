@@ -12,6 +12,7 @@ TTL=int(os.environ.get("BROWSER_SESSION_TTL_SECONDS","900"))
 sessions={}
 lock=asyncio.Lock()
 HIGH_RISK=re.compile(r"submit|buy|purchase|pay|transfer|send|delete|remove|confirm|checkout|place order|sign out|authorize",re.I)
+SENSITIVE_FIELD=re.compile(r"password|passwd|secret|token|otp|one.?time|credit.?card|card.?number|cvv|cvc|ssn",re.I)
 
 def auth(value:str):
     if not TOKEN or not secrets.compare_digest(value.removeprefix("Bearer "),TOKEN): raise HTTPException(401,"unauthorized")
@@ -105,7 +106,10 @@ async def act(sid:str,body:Action,authorization:str=Header(default="")):
         await locator.click()
     elif body.action=="type":
         if not body.selector or body.text is None or len(body.text)>4000: raise HTTPException(422,"selector_and_bounded_text_required")
-        await p.locator(body.selector).fill(body.text)
+        field=p.locator(body.selector).first
+        attrs=await field.evaluate("(e)=>[e.getAttribute('type')||'',e.getAttribute('name')||'',e.getAttribute('autocomplete')||'',e.getAttribute('id')||''].join(' ')")
+        if SENSITIVE_FIELD.search(str(attrs)): raise HTTPException(403,"sensitive_credential_fields_blocked")
+        await field.fill(body.text)
     elif body.action=="scroll":
         await p.evaluate("y => window.scrollBy(0, Math.max(-1000, Math.min(1000, Number(y)||0)))",int(body.text or "500"))
     elif body.action=="screenshot":
@@ -129,7 +133,10 @@ async def approve(sid:str,body:Action,authorization:str=Header(default="")):
     if body.action=="navigate": await p.goto(safe_url(body.url or ""),wait_until="domcontentloaded",timeout=20000)
     elif body.action=="type":
         if not body.selector or body.text is None or len(body.text)>4000: raise HTTPException(422,"invalid_approved_type")
-        await p.locator(body.selector).fill(body.text)
+        field=p.locator(body.selector).first
+        attrs=await field.evaluate("(e)=>[e.getAttribute('type')||'',e.getAttribute('name')||'',e.getAttribute('autocomplete')||'',e.getAttribute('id')||''].join(' ')")
+        if SENSITIVE_FIELD.search(str(attrs)): raise HTTPException(403,"sensitive_credential_fields_blocked")
+        await field.fill(body.text)
     elif body.action=="click":
         if not body.selector: raise HTTPException(422,"selector_required")
         await p.locator(body.selector).click()
