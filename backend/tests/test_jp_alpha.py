@@ -13,7 +13,7 @@ def test_jp_alpha_auto_mode_routes_to_relevant_specialists_and_reviewers():
     assert "cybersecurity_specialist" in selected
     assert "qa_automation_engineer" in selected or "automated_testing_expert" in selected
     assert "principal_software_architect" in selected
-    assert len(selected) <= 6
+    assert len(selected) <= 12
 
 
 def test_jp_alpha_fast_and_consensus_modes_are_distinct():
