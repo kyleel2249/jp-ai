@@ -15,6 +15,9 @@
 - PostgreSQL/pgvector models for profiles, conversations, messages, attachments, memories, agent executions, tool permissions, audit events and idempotency keys.
 - Redis connection/readiness foundation and local-only Compose services.
 - Request correlation IDs and configurable CORS allowlist.
+- Offline sync with retry and idempotent uploads, conversation search and sharing on Android.
+- API idempotency, rate and body limits, cursor pagination, search, audit records and security headers.
+- Android logic tests (`npm test`) and backend unit and PostgreSQL integration tests.
 - Backend, Android and strict zero-billing policy CI workflows.
 - Reproducible npm dependency manifest with a committed lockfile and no unnecessary Firebase Firestore/gRPC SDK dependencies.
 - Cloud Android release-variant APK workflow with packaged JavaScript bundle verification.

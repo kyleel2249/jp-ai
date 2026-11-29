@@ -13,7 +13,7 @@ These values match the Jopearl AI Android application registration. The Firebase
 
 ## Configure the GitHub Actions secret
 
-The repository intentionally does not commit `google-services.json`. Add it as a GitHub Actions repository secret:
+The build reads `google-services.json` from a repository secret. Note: a copy containing the Firebase client key is currently committed at `apps/android/src/google-services.json`, contrary to this policy. No code or workflow reads it; the owner should restrict the key and decide how to handle the file and its Git history. Add it as a GitHub Actions repository secret:
 
 1. Open the `kyleel2249/jp-ai` repository.
 2. Open **Settings → Secrets and variables → Actions**.
@@ -24,6 +24,10 @@ The repository intentionally does not commit `google-services.json`. Add it as a
 7. Open **Actions → Build Android APK → Run workflow** (or push a new commit to `main`) to generate a fresh APK. Install the APK artifact from that exact successful run; an already-installed APK does not receive Firebase configuration retroactively.
 
 Do not commit the JSON file, paste it into source code, or add it to an ordinary workflow variable. The API key inside this file is a Firebase client key, not a server credential. Restrict its API usage to the Firebase Authentication / Identity Toolkit and Secure Token APIs. Do not add Android application restrictions until the release signing certificate fingerprint is configured for this REST client.
+
+## "Invalid key provided to SecureStore" on sign-in
+
+The installed APK predates the session-key fix (commit `41ac926`). Install an APK built from that commit or later. Account creation may already have succeeded in Firebase before the error appeared, so use **Sign in** rather than **Create account**. Newer builds show a build identifier at the bottom of the sign-in screen.
 
 ## Build behaviour
 
