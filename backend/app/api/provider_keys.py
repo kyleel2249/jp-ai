@@ -57,8 +57,12 @@ def _view(row: ProviderCredential) -> dict:
     # Never return encrypted or plaintext credential material to a client.
     return {"id": str(row.id), "provider": row.provider, "provider_name": PROVIDERS[row.provider]["name"],
             "label": row.label, "model": row.model, "enabled": row.enabled,
-            "is_default": row.is_default, "masked_key": "••••••••" + row.encrypted_key[-0:] if False else "Stored securely",
+            "is_default": row.is_default, "masked_key": "Stored securely · never displayed",
             "last_used_at": row.last_used_at, "created_at": row.created_at}
+
+class CredentialUpdate(BaseModel):
+    enabled: bool | None = None
+    make_default: bool | None = None
 
 class CredentialCreate(BaseModel):
     provider: Literal["openai", "xai", "gemini", "groq", "deepseek", "mistral", "openrouter"]
@@ -106,19 +110,19 @@ async def add_credential(payload: CredentialCreate, user: CurrentUser, db: Datab
     return _view(row)
 
 @router.patch("/credentials/{credential_id}")
-async def update_credential(credential_id: uuid.UUID, user: CurrentUser, db: Database,
-                            enabled: bool | None = None, make_default: bool | None = None) -> dict:
+async def update_credential(credential_id: uuid.UUID, payload: CredentialUpdate,
+                            user: CurrentUser, db: Database) -> dict:
     row = (await db.execute(select(ProviderCredential).where(
         ProviderCredential.id == credential_id, ProviderCredential.user_id == user["uid"]
     ))).scalar_one_or_none()
     if row is None:
         raise HTTPException(status_code=404, detail="Provider credential not found")
-    if make_default:
+    if payload.make_default:
         await db.execute(update(ProviderCredential).where(
             ProviderCredential.user_id == user["uid"]).values(is_default=False))
         row.is_default = True
-    if enabled is not None:
-        row.enabled = enabled
+    if payload.enabled is not None:
+        row.enabled = payload.enabled
     await db.commit()
     await db.refresh(row)
     return _view(row)
