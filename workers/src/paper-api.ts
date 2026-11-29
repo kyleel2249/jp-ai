@@ -100,7 +100,12 @@ export async function handlePaperApi(request:Request,env:Env,user:User,headers:H
    const result=await batch(db,stmts);if(result[0].meta.changes!==1)return response(409,{detail:"Bot changed concurrently; reload and retry"},headers);
    const fresh=await owned(db,id,uid);return response(200,view(fresh,engine.state,cfg),headers);
   }
-  if(!action&&method==="DELETE") {\n   if(row.status==="running")return response(409,{detail:"Stop the bot before deleting it"},headers);\n   await db.prepare("DELETE FROM paper_bots WHERE id=? AND user_id=? AND revision=?").bind(id,uid,row.revision).run();\n   return new Response(null,{status:204,headers});\n  }\n  if(action==="candles"&&method==="POST"){
+  if(!action&&method==="DELETE") {
+   if(row.status==="running")return response(409,{detail:"Stop the bot before deleting it"},headers);
+   await db.prepare("DELETE FROM paper_bots WHERE id=? AND user_id=? AND revision=?").bind(id,uid,row.revision).run();
+   return new Response(null,{status:204,headers});
+  }
+  if(action==="candles"&&method==="POST"){
    if(row.status!=="running")return response(409,{detail:"Start the paper bot before submitting candles"},headers);
    const body=await bodyJson(request),candles=parseBatch(body),batchId=body.batch_id??request.headers.get("Idempotency-Key");
    if(typeof batchId!=="string"||!/^[A-Za-z0-9._:-]{8,128}$/.test(batchId))return response(422,{detail:"A stable batch_id (8-128 characters) is required for safe retries"},headers);
