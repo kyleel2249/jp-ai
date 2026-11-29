@@ -8,8 +8,7 @@ from __future__ import annotations
 import logging
 import time
 from collections import defaultdict, deque
-from datetime import UTC, datetime
-from typing import Annotated, Literal
+from typing import Annotated
 from uuid import UUID
 
 import httpx
@@ -33,7 +32,6 @@ CurrentUser = Annotated[dict, Depends(require_user)]
 class GenerateRequest(BaseModel):
     conversation_id: UUID
     message: str = Field(min_length=1, max_length=30_000)
-    model: str | None = Field(default=None, max_length=120)
 
 
 class _UserWindow:
@@ -49,6 +47,8 @@ class _UserWindow:
         if len(queue) >= limit:
             return False
         queue.append(now)
+        if not queue:
+            self.hits.pop(uid, None)
         if len(self.hits) > 10_000:
             for key in list(self.hits)[:2_000]:
                 if not self.hits[key]:
@@ -72,7 +72,7 @@ def provider_status() -> dict:
     }
 
 
-async def _complete(messages: list[dict[str, str]], model: str | None) -> tuple[str, str, dict]:
+async def _complete(messages: list[dict[str, str]]) -> tuple[str, str, dict]:
     settings = get_settings()
     if not provider_status()["enabled"]:
         raise HTTPException(status_code=503, detail={
@@ -82,7 +82,7 @@ async def _complete(messages: list[dict[str, str]], model: str | None) -> tuple[
     endpoint = settings.ai_base_url.rstrip("/") + "/chat/completions"
     headers = {"Authorization": f"Bearer {settings.ai_api_key}", "Content-Type": "application/json"}
     payload = {
-        "model": model or settings.ai_model,
+        "model": settings.ai_model,
         "messages": messages,
         "temperature": 0.4,
         "max_tokens": settings.ai_max_output_tokens,
@@ -143,7 +143,7 @@ async def generate(payload: GenerateRequest, request: Request,
     messages = [{"role": "system", "content": settings.ai_system_prompt}]
     messages.extend({"role": item.role, "content": item.content}
                     for item in history if item.role in {"user", "assistant"})
-    content, model_name, usage = await _complete(messages, payload.model)
+    content, model_name, usage = await _complete(messages)
     assistant = Message(
         conversation_id=conversation.id,
         user_id=user["uid"],
