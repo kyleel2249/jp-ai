@@ -50,7 +50,7 @@ test("estimates visible-depth market impact and flags insufficient depth",()=>{
  const asks=Array.from({length:20},(_,i)=>[String(100.1+i*.01),"100"]);
  const trades=Array.from({length:30},()=>({p:"100.05",q:"1",m:false}));
  const result=analyzeOrderFlow("BTCUSDT",{bids,asks},trades,{"1m":rows(1),"5m":rows(1),"15m":rows(1)});
- assert.equal(result.market_impact.sample_notional_usdt,10000);
+ assert.equal(result.market_impact.sample_notional_usdt,10000);assert.deepEqual(result.market_impact.scenarios.map(x=>x.notional_usdt),[1000,10000,50000]);
  assert.equal(result.market_impact.buy.fully_filled,true);
  assert.equal(result.market_impact.sell.fully_filled,true);
  assert.ok(result.market_impact.estimated_round_trip_cost_bps>=result.spread_bps);
