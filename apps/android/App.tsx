@@ -320,6 +320,7 @@ export default function App() {
           <Text style={styles.homeTitle}>Good to see you.</Text>
           <Text style={styles.subheading}>What would you like to work on?</Text>
           {!sessionIsSaved() && <View style={styles.notice}><Text style={styles.noticeTitle}>Sign-in not saved on this device</Text><Text style={styles.noticeText}>You can keep working, but you will need to sign in again after closing the app.</Text></View>}
+          <Pressable style={styles.memoryShortcut} onPress={() => void openMemory()}><Text style={styles.memoryShortcutIcon}>✧</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>Personal memory</Text><Text style={styles.memoryShortcutSub}>Review and manage what Jopearl AI remembers</Text></View><Text style={styles.arrow}>›</Text></Pressable>
           <Pressable style={styles.newChat} onPress={createConversation}><Text style={styles.newChatIcon}>＋</Text><View style={styles.flex}><Text style={styles.newChatTitle}>Start a conversation</Text><Text style={styles.newChatSub}>Open a fresh workspace</Text></View><Text style={styles.arrow}>›</Text></Pressable>
           <View style={styles.sectionRow}><Text style={styles.sectionTitle}>Recent conversations</Text><Text style={styles.count}>{total}</Text></View>
           <Pressable accessibilityRole="button" disabled={!apiConfigured || syncState === "syncing"} onPress={() => void runSync()} style={styles.syncRow}><Text style={styles.syncText}>{syncLabel}</Text></Pressable>
@@ -333,7 +334,7 @@ export default function App() {
               { text: "Delete", style: "destructive", onPress: () => removeConversation(c.id) },
             ], { cancelable: true })} hitSlop={12} accessibilityRole="button" accessibilityLabel={`Actions for ${c.title}`}><Text style={styles.delete}>⋯</Text></Pressable></Pressable>)
           }
-          <View style={styles.notice}><Text style={styles.noticeTitle}>Phase 1 · Foundation</Text><Text style={styles.noticeText}>Your account and conversation workspace are ready. AI model responses will be activated in the next phase.</Text></View>
+          <View style={styles.notice}><Text style={styles.noticeTitle}>Phase 2 · Intelligence foundation</Text><Text style={styles.noticeText}>Choose a specialist in chat and manage saved memories. Live responses require an enabled server-side model provider.</Text></View>
         </ScrollView>
       ) : (
         <KeyboardAvoidingView style={styles.flex} behavior="padding">
