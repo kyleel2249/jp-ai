@@ -1,7 +1,7 @@
 type User={sub:string;email?:string};
 type AIService={run(model:string,input:Record<string,unknown>):Promise<any>};
 type Bucket={put(key:string,value:ArrayBuffer|Uint8Array,options?:any):Promise<any>;get(key:string):Promise<any>};
-type Env={DB:D1Database;AI?:AIService;MEDIA_BUCKET?:Bucket;MEDIA_VIDEO_ENABLED?:string;MEDIA_RENDER_PRIMARY_URL?:string;MEDIA_RENDER_SECONDARY_URL?:string;MEDIA_RENDER_TOKEN?:string};
+type Env={DB:D1Database;AI?:AIService;MEDIA_BUCKET?:Bucket;MEDIA_VIDEO_ENABLED?:string;MEDIA_RENDER_PRIMARY_URL?:string;MEDIA_RENDER_SECONDARY_URL?:string;MEDIA_RENDER_TOKEN?:string;REPLICATE_API_TOKEN?:string;REPLICATE_VIDEO_MODEL_VERSION?:string};
 const json=(data:unknown,status:number,h:Headers)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store",...Object.fromEntries(h)}});
 const stamp=()=>new Date().toISOString(),day=()=>stamp().slice(0,10),uid=()=>crypto.randomUUID();
 const text=(v:unknown,n:number)=>typeof v==="string"?v.trim().slice(0,n):"";
@@ -12,7 +12,7 @@ async function reserve(env:Env,user:string,kind:"images"|"speech_chars",amount:n
  await env.DB.prepare("INSERT INTO media_usage_daily(user_id,usage_date,"+kind+",updated_at) VALUES(?,?,?,?) ON CONFLICT(user_id,usage_date) DO UPDATE SET "+kind+"="+kind+"+excluded."+kind+",updated_at=excluded.updated_at").bind(user,d,amount,t).run();
  await env.DB.prepare("INSERT INTO media_global_usage_daily(usage_date,"+kind+",updated_at) VALUES(?,?,?) ON CONFLICT(usage_date) DO UPDATE SET "+kind+"="+kind+"+excluded."+kind+",updated_at=excluded.updated_at").bind(d,amount,t).run();
 }
-async function save(env:Env,user:string,job:string,kind:"image"|"audio",bytes:Uint8Array,mime:string,filename:string,prompt:string,model:string,meta:any){
+async function save(env:Env,user:string,job:string,kind:"image"|"audio"|"video",bytes:Uint8Array,mime:string,filename:string,prompt:string,model:string,meta:any){
  if(!env.MEDIA_BUCKET)throw Object.assign(new Error("media_storage_unavailable"),{status:503});
  const key="users/"+user+"/media/"+job+"/"+filename,asset=uid(),t=stamp();
  await env.MEDIA_BUCKET.put(key,bytes,{httpMetadata:{contentType:mime,cacheControl:"private, no-store"}});
@@ -20,8 +20,38 @@ async function save(env:Env,user:string,job:string,kind:"image"|"audio",bytes:Ui
  await env.DB.prepare("UPDATE media_jobs SET status='succeeded',output_storage_key=?,updated_at=? WHERE id=? AND user_id=?").bind(key,t,job,user).run();
  return {id:asset,kind,filename,mime_type:mime,size_bytes:bytes.length,download_url:"/api/v1/media/assets/"+asset,created_at:t,metadata:meta};
 }
-async function job(env:Env,user:string,type:string,prompt:string,model:string,meta:any={}){
- const id=uid(),t=stamp();await env.DB.prepare("INSERT INTO media_jobs(id,user_id,media_type,provider,model,prompt,status,result_json,created_at,updated_at) VALUES(?,?,?,'cloudflare',?,?,'running',?,?,?)").bind(id,user,type,model,prompt,JSON.stringify(meta),t,t).run();return id;
+async function job(env:Env,user:string,type:string,prompt:string,model:string,meta:any={},provider="cloudflare"){
+ const id=uid(),t=stamp();await env.DB.prepare("INSERT INTO media_jobs(id,user_id,media_type,provider,model,prompt,status,result_json,created_at,updated_at) VALUES(?,?,?,?,?,?,'running',?,?,?)").bind(id,user,type,provider,model,prompt,JSON.stringify(meta),t,t).run();return id;
+}
+
+async function createReplicateVideo(env:Env,user:string,prompt:string,duration:number,aspect:string){
+ if(!env.REPLICATE_API_TOKEN||!env.REPLICATE_VIDEO_MODEL_VERSION||!/^[a-f0-9]{64}$/i.test(env.REPLICATE_VIDEO_MODEL_VERSION))throw Object.assign(new Error("replicate_video_provider_not_configured"),{status:503});
+ if(!env.MEDIA_BUCKET)throw Object.assign(new Error("media_storage_unavailable"),{status:503});
+ const since=day()+"T00:00:00.000Z",userCount=await env.DB.prepare("SELECT COUNT(*) AS n FROM media_jobs WHERE user_id=? AND media_type='video' AND provider='replicate' AND created_at>=?").bind(user,since).first<any>(),globalCount=await env.DB.prepare("SELECT COUNT(*) AS n FROM media_jobs WHERE media_type='video' AND provider='replicate' AND created_at>=?").bind(since).first<any>();
+ if(Number(userCount?.n||0)>=1)throw Object.assign(new Error("user_video_daily_limit"),{status:429});if(Number(globalCount?.n||0)>=3)throw Object.assign(new Error("global_video_daily_limit"),{status:429});
+ const model=env.REPLICATE_VIDEO_MODEL_VERSION,j=await job(env,user,"video",prompt,model,{duration_seconds:duration,aspect_ratio:aspect},"replicate");
+ try{
+  const response=await fetch("https://api.replicate.com/v1/predictions",{method:"POST",headers:{"authorization":"Bearer "+env.REPLICATE_API_TOKEN,"content-type":"application/json","accept":"application/json"},body:JSON.stringify({version:model,input:{prompt,duration,aspect_ratio:aspect}}),redirect:"manual",signal:AbortSignal.timeout(15000)});
+  const raw=await response.text();if(!response.ok||raw.length>20000)throw new Error("replicate_video_create_failed");const data:any=JSON.parse(raw);if(typeof data.id!=="string")throw new Error("replicate_prediction_id_missing");
+  await env.DB.prepare("UPDATE media_jobs SET result_json=?,updated_at=? WHERE id=? AND user_id=?").bind(JSON.stringify({prediction_id:data.id,status:data.status||"starting",duration_seconds:duration}),stamp(),j,user).run();
+  return {job_id:j,status:"running",provider:"replicate",prediction_id:data.id,quota:{user_daily_limit:1,global_daily_limit:3},notice:"Video generation uses an external paid provider and consumes provider credits."};
+ }catch(e){await env.DB.prepare("UPDATE media_jobs SET status='failed',error_code=?,updated_at=? WHERE id=? AND user_id=?").bind(e instanceof Error?e.message.slice(0,80):"replicate_create_failed",stamp(),j,user).run();throw e}
+}
+async function refreshReplicateVideo(env:Env,user:string,row:any){
+ if(!env.REPLICATE_API_TOKEN||!row.result_json)return null;let meta:any;try{meta=JSON.parse(row.result_json)}catch{return null}if(!meta.prediction_id)return null;
+ const response=await fetch("https://api.replicate.com/v1/predictions/"+encodeURIComponent(meta.prediction_id),{headers:{authorization:"Bearer "+env.REPLICATE_API_TOKEN,accept:"application/json"},redirect:"manual",signal:AbortSignal.timeout(12000)});
+ if(!response.ok)return {status:"running",detail:"Provider status temporarily unavailable"};
+ const raw=await response.text();if(raw.length>30000)throw new Error("replicate_status_too_large");const data:any=JSON.parse(raw);
+ if(data.status==="failed"||data.status==="canceled"){await env.DB.prepare("UPDATE media_jobs SET status='failed',error_code=?,result_json=?,updated_at=? WHERE id=? AND user_id=?").bind(String(data.error||data.status).slice(0,100),JSON.stringify({prediction_id:meta.prediction_id,status:data.status}),stamp(),row.id,user).run();return {status:"failed",error_code:String(data.error||data.status).slice(0,100)}}
+ if(data.status!=="succeeded")return {status:"running",provider_status:data.status||"processing"};
+ const output=Array.isArray(data.output)?data.output[0]:data.output;if(typeof output!=="string")throw new Error("replicate_video_output_missing");
+ const u=new URL(output);if(u.protocol!=="https:"||!(u.hostname==="replicate.delivery"||u.hostname.endsWith(".replicate.delivery")))throw new Error("replicate_output_host_rejected");
+ const file=await fetch(u,{redirect:"manual",signal:AbortSignal.timeout(30000)});if(!file.ok)throw new Error("replicate_video_download_failed");
+ const mime=(file.headers.get("content-type")||"video/mp4").split(";")[0];if(!["video/mp4","video/webm","video/quicktime"].includes(mime))throw new Error("replicate_output_not_video");
+ const bytes=new Uint8Array(await file.arrayBuffer());if(!bytes.length||bytes.length>50*1024*1024)throw new Error("replicate_video_size_limit");
+ const ext=mime==="video/webm"?"webm":mime==="video/quicktime"?"mov":"mp4",metaInput=JSON.parse(row.result_json||"{}");
+ const asset=await save(env,user,row.id,"video",bytes,mime,"jopearl-video-"+row.id.slice(0,8)+"."+ext,row.prompt,row.model,{provider:"replicate",prediction_id:meta.prediction_id,duration_seconds:metaInput.duration_seconds||null});
+ return {status:"succeeded",asset,provider:"replicate"};
 }
 function makePlan(prompt:string,format:string){
  const scenes=[{scene:1,seconds:3,role:"hook",visual:"Creator faces camera and introduces the problem",voiceover:"Stop scrolling if you want to know about "+prompt+".",caption:"Here's something worth knowing"},{scene:2,seconds:5,role:"demonstration",visual:"Close-up product demonstration with natural handheld movement",voiceover:"Let me show you what makes this product interesting and how it can help.",caption:"A closer look"},{scene:3,seconds:5,role:"benefit",visual:"Show a practical benefit in a realistic everyday setting",voiceover:"The best part is how simple it is to use in everyday life.",caption:"Made for everyday use"},{scene:4,seconds:4,role:"call_to_action",visual:"Creator returns to camera with a friendly invitation",voiceover:"Would you try it? Tell me what you think.",caption:"What do you think?"}];
@@ -62,6 +92,8 @@ export async function handleMediaApi(req:Request,env:Env,user:User,h:Headers):Pr
   return json({primary,secondary,failover_ready:secondary.configured&&secondary.healthy,automatic_failover:"on_render_transport_or_server_failure"},200,h);
  }
  if(req.method==="GET"&&path==="quota")return json(await usage(env,user.sub),200,h);
+
+ const singleJob=path.match(/^jobs\/([0-9a-f-]{36})$/i);if(req.method==="GET"&&singleJob){const row=await env.DB.prepare("SELECT id,media_type,provider,model,prompt,status,error_code,result_json,created_at,updated_at FROM media_jobs WHERE id=? AND user_id=?").bind(singleJob[1],user.sub).first<any>();if(!row)return json({detail:"Media job not found"},404,h);let result=row.result_json?JSON.parse(row.result_json):null;if(row.provider==="replicate"&&row.status==="running"){try{const refreshed=await refreshReplicateVideo(env,user.sub,row);if(refreshed){result=refreshed;const fresh=await env.DB.prepare("SELECT status,error_code,updated_at FROM media_jobs WHERE id=? AND user_id=?").bind(row.id,user.sub).first<any>();row.status=fresh?.status||row.status;row.error_code=fresh?.error_code||null;row.updated_at=fresh?.updated_at||row.updated_at;}}catch(e){return json({detail:e instanceof Error?e.message:"Video provider polling failed"},502,h)}}return json({...row,result},200,h);}
  if(req.method==="GET"&&path==="jobs"){const r=await env.DB.prepare("SELECT id,media_type,provider,model,prompt,status,error_code,result_json,created_at,updated_at FROM media_jobs WHERE user_id=? ORDER BY created_at DESC").bind(user.sub).all<any>();return json({items:(r.results||[]).map((x:any)=>({...x,result:x.result_json?JSON.parse(x.result_json):null}))},200,h);}
  if(req.method==="GET"&&path==="library"){const r=await env.DB.prepare("SELECT id,job_id,kind,filename,mime_type,size_bytes,prompt,model,width,height,metadata_json,created_at FROM media_assets WHERE user_id=? ORDER BY created_at DESC").bind(user.sub).all<any>();return json({items:(r.results||[]).map((x:any)=>({...x,metadata:JSON.parse(x.metadata_json),download_url:"/api/v1/media/assets/"+x.id}))},200,h);}
  const match=/^assets\/([0-9a-f-]{36})$/.exec(path);
@@ -128,6 +160,6 @@ export async function handleMediaApi(req:Request,env:Env,user:User,h:Headers):Pr
  }catch(e){await env.DB.prepare("UPDATE media_jobs SET status='failed',error_code=?,updated_at=? WHERE id=?").bind(e instanceof Error?e.message.slice(0,80):"failed",stamp(),j).run();throw e;}
  }
  if(path==="generate/speech"){const p=text(b.text,2000);if(p.length<2)return json({detail:"Narration text is required."},422,h);if(!env.AI)return json({detail:"Cloudflare AI binding is not configured."},503,h);const model="@cf/deepgram/aura-2-en",j=await job(env,user.sub,"speech",p,model);try{await reserve(env,user.sub,"speech_chars",p.length);const out=await env.AI.run(model,{text:p,speaker:text(b.speaker,40)||"luna",encoding:"mp3"});const raw=out?.audio||out,bytes=raw instanceof Uint8Array?raw:typeof raw==="string"?decode(raw):raw instanceof ArrayBuffer?new Uint8Array(raw):null;if(!bytes||bytes.length<100)throw new Error("empty_speech_result");const asset=await save(env,user.sub,j,"audio",bytes,"audio/mpeg","jopearl-narration-"+j.slice(0,8)+".mp3",p,model,{characters:p.length});return json({job_id:j,status:"succeeded",asset,quota:await usage(env,user.sub),notice:"Speech synthesis is metered by Cloudflare; No app-imposed daily character quota; Cloudflare account allocation and model limits still apply."},201,h);}catch(e){await env.DB.prepare("UPDATE media_jobs SET status='failed',error_code=?,updated_at=? WHERE id=?").bind(e instanceof Error?e.message.slice(0,80):"failed",stamp(),j).run();throw e;}}
- if(path==="generate/video")return json({detail:"Direct AI video generation is disabled to protect the free-tier budget. Use the UGC storyboard workflow; no paid video model is called."},403,h);
+ if(path==="generate/video"){if(env.MEDIA_VIDEO_ENABLED!=="true")return json({detail:"Video generation is disabled. Enable only after reviewing provider costs."},403,h);const p=text(b.prompt,5000);if(p.length<8)return json({detail:"Video prompt must contain at least 8 characters."},422,h);const aspect=["16:9","9:16","1:1"].includes(text(b.aspect_ratio,8))?text(b.aspect_ratio,8):"16:9",duration=Math.max(3,Math.min(10,Number(b.duration_seconds)||5));try{return json(await createReplicateVideo(env,user.sub,p,duration,aspect),202,h)}catch(e){const message=e instanceof Error?e.message:"Video generation failed";const status=e&&typeof e==="object"&&"status"in e?Number((e as any).status):502;return json({detail:message},[429,503].includes(status)?status:502,h)}}
  return json({detail:"Not found"},404,h);
 }
