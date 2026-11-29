@@ -13,9 +13,32 @@ Updated: 2026-11-29
 - Added regression tests for semantic ranking, lexical fallback, skill registration and capability disclosure.
 - Preserved the rule that trading analysis cannot itself place orders or enable paper/live trading.
 
+## Additional implementation: file management and MCP safety
+
+- Added authenticated private file downloads with no-store and nosniff headers, owner-scoped metadata lookup, and attachment disposition.
+- Added user-requested TXT, Markdown, CSV and JSON exports into the private R2 library; JP-Alpha exposes an audited bounded `file_export` function tool.
+- Added Android file-library controls for storage totals, listing, authenticated download/share, and explicit per-file permanent deletion.
+- Fixed index cleanup to delete FTS rows by the exact knowledge-chunk IDs belonging to the selected file. This prevents same-filename collisions from deleting another file's search index.
+- Added a durable D1 MCP approval table and migration 0009. MCP tool calls no longer execute when first requested: they are queued for 10 minutes and require explicit Android approval or denial. Approval is claimed once before execution, and execution outcomes are audited.
+- Added regression coverage for export formats, private downloads, user ownership, exact index cleanup, MCP queueing, denial and ownership isolation.
+
+## Remaining major deliverables
+
+1. Isolated Python and JavaScript code execution service, with job queue, resource limits, network isolation, disposable workspaces and approval/audit controls.
+2. Isolated interactive browser/computer-use runtime, with per-job browser contexts, strict egress controls, screenshot/DOM limits, download quarantine and confirmation before consequential actions.
+3. MCP OAuth flows, server trust review, scope inspection, revocation UX and durable scheduled workflows. Basic Streamable HTTP discovery and an approval gate are implemented.
+4. A scalable vector index and hybrid lexical/vector retrieval with reranking, full chunk lifecycle and evaluation datasets. Current semantic retrieval is still a bounded scan of up to 400 chunks.
+5. Sandboxed PDF, DOCX, XLSX, PPTX and OCR ingestion with page/sheet/slide provenance, archive-bomb limits and macro/script non-execution.
+6. Image vision and Q&A adapters that pass image content to a genuinely vision-capable model, plus safe transforms and OCR.
+7. Audio transcription and video transcription/understanding pipelines.
+8. Real MP4 rendering/muxing, captioning, editing and export. Text-to-video and image-to-video require an approved generative video model; no such model is enabled.
+9. Durable autonomous agent job orchestration with budgets, checkpoints, idempotency, cancellation, approval gates, retries and rollback/compensation.
+10. Agent evaluation dashboards and trace correlation with task-level quality metrics, latency, cost and tool failure analytics.
+11. Trading-specific deterministic analytics connected to validated market data, with stale-data rejection, order-book depth/imbalance, slippage, scenario testing and strict execution locks.
+
 ## Verification status
 
-The source changes and test additions were confirmed on the GitHub default branch. The tests have not yet been executed in a CI run for this tranche, and no production deployment or Android end-to-end verification is claimed.
+The source changes, tests and migration were pushed to the GitHub default branch. The Worker and Android CI workflows have been triggered by pushes; inspect their latest runs before treating this tranche as verified. The D1 migration must be applied by the Cloudflare deployment workflow. No production deployment or physical Android end-to-end verification is claimed.
 
 ## Remaining major deliverables
 
