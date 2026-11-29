@@ -11,7 +11,8 @@ test("capabilities endpoint reports runtime state and safe boundaries",async()=>
  assert.equal(data.capabilities.find(x=>x.id==="web_search").state,"implemented");
  assert.equal(data.capabilities.find(x=>x.id==="function_calling").state,"implemented");
  assert.equal(data.capabilities.find(x=>x.id==="automatic_memory").state,"implemented");
- assert.equal(data.capabilities.find(x=>x.id==="computer_use").state,"external_dependency");
+ assert.equal(data.capabilities.find(x=>x.id==="computer_use").state,"partial");
+ assert.equal(data.capabilities.find(x=>x.id==="browser_render").state,"implemented");
  assert.match(data.capabilities.find(x=>x.id==="file_search").detail,/bounded cosine-similarity retrieval/);
  assert.equal(data.capabilities.find(x=>x.id==="agent_evaluation").state,"partial");
  assert.equal(data.capabilities.find(x=>x.id==="trading_intelligence").state,"partial");
