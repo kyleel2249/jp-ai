@@ -6,7 +6,7 @@ test("calculator tool evaluates bounded arithmetic and records an audit event",a
 test("calculator rejects non-arithmetic input instead of evaluating arbitrary code",async()=>{await assert.rejects(()=>executeRuntimeTool({DB:db()},"user-1","calculator",{expression:"process.exit()"}),/invalid_expression/);});
 test("sandbox endpoint is deliberately limited to arithmetic",async()=>{const r=await handleRuntimeApi(new Request("https://worker.test/api/v1/runtime/sandbox/execute",{method:"POST",body:JSON.stringify({expression:"2^8+1"})}),{DB:db()},{sub:"u"},new Headers());const x=await r.json();assert.equal(r.status,200);assert.equal(x.result,257);assert.match(x.note,/not an arbitrary-code shell/);});
 test("MCP connection rejects non-HTTPS and private network targets",async()=>{const r=await handleRuntimeApi(new Request("https://worker.test/api/v1/runtime/mcp",{method:"POST",body:JSON.stringify({name:"bad",server_url:"http://127.0.0.1:8080"})}),{DB:db()},{sub:"u"},new Headers());assert.equal(r.status,422);});
-test("runtime status declares only implemented public tools and safe sandbox boundary",async()=>{const r=await handleRuntimeApi(new Request("https://worker.test/api/v1/runtime/status"),{DB:db()},{sub:"u"},new Headers());const x=await r.json();assert.ok(x.tools.includes("web_search"));assert.ok(x.tools.includes("semantic_search"));assert.ok(x.tools.includes("file_export"));assert.match(x.sandbox,/arithmetic evaluator/);});
+test("runtime status declares only implemented public tools and safe sandbox boundary",async()=>{const r=await handleRuntimeApi(new Request("https://worker.test/api/v1/runtime/status"),{DB:db()},{sub:"u"},new Headers());const x=await r.json();assert.ok(x.tools.includes("web_search"));assert.ok(x.tools.includes("semantic_search"));assert.ok(x.tools.includes("file_export"));assert.ok(x.tools.includes("browser_render"));assert.match(x.sandbox,/arithmetic evaluator/);});
 
 test("semantic file search ranks private chunks by embedding similarity",async()=>{
  const database={prepare(sql){return {bind(){return this;},async all(){return {results:[{id:"c1",file_id:"f1",source:"strategy.md",content:"order flow imbalance and liquidity",embedding_json:JSON.stringify([1,0,0])},{id:"c2",file_id:"f2",source:"notes.md",content:"unrelated weather notes",embedding_json:JSON.stringify([0,1,0])}]};}}}};
@@ -174,4 +174,8 @@ test("audio transcription cannot read another user's private file",async()=>{
  assert.equal(response.status,422);
  const result=await response.json();
  assert.equal(result.detail,"file_not_found");
+});
+
+test("browser rendering fails closed when the Browser Run binding is unavailable",async()=>{
+ await assert.rejects(()=>executeRuntimeTool({DB:db()},"user-a","browser_render",{url:"https://example.com"}),/browser_run_unavailable/);
 });
