@@ -1,6 +1,6 @@
 import {DEFAULT_CONFIG,makeInstrument,newState,PaperEngine,parseCandle,validateConfig,type AssetClass,type BotConfig} from "./engine";
 
-type Env={DB:D1Database};
+type Env={DB:D1Database};\nclass InputError extends Error {}
 type User={sub:string;email?:string};
 const INTERVALS:Record<string,number>={"1m":60,"3m":180,"5m":300,"15m":900};
 const ASSETS=["forex","crypto","stock","index","perpetual"];
@@ -26,10 +26,10 @@ async function owned(db:D1Database,id:string,userId:string){
  return row??null;
 }
 function parseBatch(raw:any){
- if(!object(raw)||!Array.isArray(raw.candles)||raw.candles.length<1||raw.candles.length>1000)throw new Error("candles must contain 1 to 1000 closed candles");
+ if(!object(raw)||!Array.isArray(raw.candles)||raw.candles.length<1||raw.candles.length>1000)throw new InputError("candles must contain 1 to 1000 closed candles");
  const candles=raw.candles.map(parseCandle);
- for(let i=1;i<candles.length;i++)if(candles[i][0]<=candles[i-1][0])throw new Error("Candles must be in strictly increasing time order");
- if(candles.at(-1)![0]>Math.floor(Date.now()/1000)+60)throw new Error("Candle time is in the future");
+ for(let i=1;i<candles.length;i++)if(candles[i][0]<=candles[i-1][0])throw new InputError("Candles must be in strictly increasing time order");
+ if(candles.at(-1)![0]>Math.floor(Date.now()/1000)+60)throw new InputError("Candle time is in the future");
  return candles;
 }
 function engineFor(row:any){const cfg=validateConfig(parse(row.config_json));const inst=makeInstrument(row.symbol,row.asset_class as AssetClass,parse(row.costs_json));const state=parse(row.state_json);return {cfg,inst,engine:new PaperEngine(inst,cfg,INTERVALS[row.interval],state)};}
@@ -48,7 +48,7 @@ export async function handlePaperApi(request:Request,env:Env,user:User,headers:H
   if(path==="/bots"&&method==="POST"){
    const body=await bodyJson(request);
    if(!object(body)||typeof body.name!=="string"||!body.name.trim()||body.name.length>80||typeof body.symbol!=="string"||!ASSETS.includes(body.asset_class)||!INTERVALS[body.interval??"1m"]||body.feed&&body.feed!=="push")return response(422,{detail:"Invalid bot configuration; only on-demand push candles are supported"},headers);
-   const cfg=validateConfig(body.config??{}),inst=makeInstrument(body.symbol,body.asset_class as AssetClass,body.cost_overrides??{}),id=crypto.randomUUID(),key=request.headers.get("Idempotency-Key");
+   let cfg:BotConfig,inst;try{cfg=validateConfig(body.config??{});inst=makeInstrument(body.symbol,body.asset_class as AssetClass,body.cost_overrides??{});}catch(e){throw new InputError(e instanceof Error?e.message:"Invalid bot configuration");}const id=crypto.randomUUID(),key=request.headers.get("Idempotency-Key");
    if(key&&(!/^[A-Za-z0-9._:-]{8,128}$/.test(key)))return response(422,{detail:"Invalid Idempotency-Key"},headers);
    const requestHash=await digest(body);
    if(key){
@@ -129,10 +129,10 @@ export async function handlePaperApi(request:Request,env:Env,user:User,headers:H
   const message=e instanceof Error?e.message:"";
   if(message==="body_too_large")return response(413,{detail:"Request body too large"},headers);
   if(e instanceof SyntaxError)return response(400,{detail:"Invalid JSON"},headers);
-  return response(422,{detail:message||"Invalid trading request"},headers);
+  if(e instanceof InputError)return response(422,{detail:e.message},headers);\n  return response(500,{detail:"Internal server error"},headers);
  }
 }
 async function bodyJson(request:Request):Promise<any>{
  const text=await request.text();if(new TextEncoder().encode(text).length>256*1024)throw new Error("body_too_large");
- return JSON.parse(text);
+ return text.trim()?JSON.parse(text):{};
 }
