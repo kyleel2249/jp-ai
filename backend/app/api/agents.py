@@ -223,7 +223,7 @@ async def orchestrate(payload: OrchestrateRequest, user: CurrentUser, db: Databa
         execution.status = "succeeded"
         execution.finished_at = datetime.now(UTC)
         execution.result_json = {"content": synthesis, "specialists": reports,
-                                 "model": model_name, "usage": usage_total}
+                                 "model": model_name, "provider": provider_name, "usage": usage_total}
         assistant_message = None
         if payload.conversation_id is not None:
             assistant_message = Message(
@@ -306,7 +306,7 @@ async def dispatch_team(payload: TeamDispatch, user: CurrentUser, db: Database) 
             total[field] += usage[field]
         execution.status = "succeeded"
         execution.finished_at = datetime.now(UTC)
-        execution.result_json = {"content": synthesis, "reports": reports, "usage": total, "model": model_name}
+        execution.result_json = {"content": synthesis, "reports": reports, "usage": total, "model": model_name, "provider": provider_name}
         assistant = None
         if payload.conversation_id:
             assistant = Message(conversation_id=payload.conversation_id, user_id=user["uid"],
@@ -391,7 +391,7 @@ async def dispatch(payload: AgentDispatch, user: CurrentUser, db: Database) -> d
         ], db, user["uid"])
         execution.status = "succeeded"
         execution.finished_at = datetime.now(UTC)
-        execution.result_json = {"content": content, "model": model_name, "usage": usage}
+        execution.result_json = {"content": content, "model": model_name, "provider": provider_name, "usage": usage}
         assistant_message = None
         if payload.conversation_id is not None:
             assistant_message = Message(
