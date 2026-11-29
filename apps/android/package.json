@@ -23,5 +23,8 @@
   },
   "overrides": {
     "@expo/fingerprint": "~0.22.0"
+  },
+  "engines": {
+    "node": ">=22.13.0"
   }
 }
