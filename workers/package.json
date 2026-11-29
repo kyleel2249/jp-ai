@@ -10,7 +10,7 @@
     "db:remote": "wrangler d1 migrations apply jopearl-ai --remote"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^4.20261129.0",
+    "@cloudflare/workers-types": "5.20261128.1",
     "typescript": "^5.9.3",
     "wrangler": "^4.50.0"
   }
