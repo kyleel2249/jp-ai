@@ -103,7 +103,7 @@ async def act(sid:str,body:Action,authorization:str=Header(default="")):
         if not body.selector or body.text is None or len(body.text)>4000: raise HTTPException(422,"selector_and_bounded_text_required")
         await p.locator(body.selector).fill(body.text)
     elif body.action=="scroll":
-        await p.evaluate("window.scrollBy(0,Math.max(-1000,Math.min(1000,Number(arguments[0])||0)))",int(body.text or "500"))
+        await p.evaluate("y => window.scrollBy(0, Math.max(-1000, Math.min(1000, Number(y)||0)))",int(body.text or "500"))
     elif body.action=="screenshot":
         pass
     else: raise HTTPException(422,"unsupported_browser_action")
