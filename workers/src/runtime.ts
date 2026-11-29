@@ -151,6 +151,18 @@ export async function handleRuntimeApi(req:Request,env:Env,user:User,h:Headers):
 
  if(req.method==="POST"&&path==="files"){const p=await body(req);if(!p)return json({detail:"Invalid JSON"},400,h);try{return json(await saveFile(env,user.sub,p),201,h)}catch(e){return json({detail:e instanceof Error?e.message:"File ingestion failed"},422,h)}}
  if(req.method==="POST"&&path==="files/export"){const p=await body(req);if(!p)return json({detail:"Invalid JSON"},400,h);const filename=str(p.filename,180)||"jopearl-export.md",content=str(p.content,5*1024*1024),mime=str(p.mime_type,100)||"text/markdown";try{return json(await saveTextExport(env,user.sub,filename,mime,content),201,h)}catch(e){return json({detail:e instanceof Error?e.message:"Export failed"},422,h)}}
+ if(req.method==="POST"&&path==="files/reindex-vectorize"){
+  if(!env.VECTORIZE)return json({detail:"vectorize_unavailable"},503,h);
+  const p=await body(req);if(!p)return json({detail:"Invalid JSON"},400,h);
+  const cursor=str(p.cursor,36);if(cursor&&!/^[0-9a-f-]{36}$/i.test(cursor))return json({detail:"Invalid cursor"},422,h);
+  const rows=await env.DB.prepare("SELECT k.id,k.file_id,k.source,k.embedding_json FROM knowledge_chunks k WHERE k.user_id=? AND k.embedding_json IS NOT NULL AND k.id>? ORDER BY k.id ASC LIMIT 100").bind(user.sub,cursor||"").all<any>();
+  const vectors:any[]=[];
+  for(const row of rows.results||[]){try{const values=JSON.parse(row.embedding_json);if(Array.isArray(values)&&values.length===768&&values.every((n:any)=>Number.isFinite(n)))vectors.push({id:row.id,values,metadata:{user_id:user.sub,file_id:String(row.file_id||""),source:String(row.source||"")}})}catch{}}
+  if(vectors.length)await env.VECTORIZE.upsert(vectors);
+  const last=(rows.results||[]).at(-1);
+  await audit(env,user.sub,"vectorize_reindex",{count:vectors.length,cursor:cursor||null},"succeeded","Reindexed "+vectors.length+" knowledge chunks");
+  return json({indexed:vectors.length,scanned:(rows.results||[]).length,next_cursor:(rows.results||[]).length===100?last?.id??null:null,complete:(rows.results||[]).length<100},200,h);
+ }
  if(req.method==="GET"&&path==="files"){const [r,total]=await Promise.all([env.DB.prepare("SELECT id,filename,mime_type,size_bytes,sha256,status,created_at FROM file_assets WHERE user_id=? ORDER BY created_at DESC LIMIT 100").bind(user.sub).all<any>(),env.DB.prepare("SELECT COUNT(*) AS count,COALESCE(SUM(size_bytes),0) AS bytes FROM file_assets WHERE user_id=?").bind(user.sub).first<any>()]);return json({items:r.results||[],total_files:Number(total?.count||0),total_bytes:Number(total?.bytes||0)},200,h)}
  if(req.method==="POST"&&path==="files/search"){const p=await body(req);if(!p)return json({detail:"Invalid JSON"},400,h);return json({results:await fileSearch(env,user.sub,str(p.query,500))},200,h)}
  if(req.method==="POST"&&path==="files/semantic-search"){const p=await body(req);if(!p)return json({detail:"Invalid JSON"},400,h);const query=str(p.query,500);if(!query)return json({detail:"query is required"},422,h);return json(await semanticFileSearch(env,user.sub,query),200,h)}
