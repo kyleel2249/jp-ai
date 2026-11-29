@@ -12,8 +12,8 @@ from pydantic import BaseModel, Field, SecretStr
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import get_settings
 from app.api.conversations import _ensure_profile
+from app.core.config import get_settings
 from app.db.models import ProviderCredential
 from app.db.session import get_db_session
 from app.security.auth import require_user
