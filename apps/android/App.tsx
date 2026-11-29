@@ -4,7 +4,7 @@ import {
   SafeAreaView, ScrollView, Share, StatusBar, StyleSheet, AppState, Text, TextInput, View, Modal,
 } from "react-native";
 import { onAuthStateChanged, signIn, signUp, resetPassword, logOut, firebaseConfigured, sessionIsSaved, type SessionUser } from "./src/auth";
-import { apiConfigured, listRemoteConversations, getRemoteConversation, createRemoteConversation, appendRemoteMessage, deleteRemoteConversation, renameRemoteConversation, generateAssistantResponse, dispatchAgent, listMemories, createMemory, updateMemory, deleteMemory, listProviderPresets, listProviderCredentials, addProviderCredential, updateProviderCredential, deleteProviderCredential, uploadRuntimeFile, listRuntimeFiles, deleteRuntimeFile, exportRuntimeFile, runtimeFileDownloadUrl, listMcpApprovals, decideMcpApproval, type McpApproval, type RuntimeFile, type SpecialistAgent, type MemoryKind, type UserMemory, type ProviderId, type ProviderPreset, type ProviderCredential, type JPAlphaMode } from "./src/api";
+import { apiConfigured, listRemoteConversations, getRemoteConversation, createRemoteConversation, appendRemoteMessage, deleteRemoteConversation, renameRemoteConversation, generateAssistantResponse, dispatchAgent, listMemories, createMemory, updateMemory, deleteMemory, listProviderPresets, listProviderCredentials, addProviderCredential, updateProviderCredential, deleteProviderCredential, uploadRuntimeFile, listRuntimeFiles, deleteRuntimeFile, exportRuntimeFile, runtimeFileDownloadUrl, listMcpApprovals, decideMcpApproval, askAboutRuntimeImage, type McpApproval, type RuntimeFile, type SpecialistAgent, type MemoryKind, type UserMemory, type ProviderId, type ProviderPreset, type ProviderCredential, type JPAlphaMode } from "./src/api";
 import { createSyncEngine, pendingCount, type SyncApi } from "./src/sync";
 import TradingScreen from "./src/TradingScreen";
 import MediaStudio from "./MediaStudio";
@@ -70,6 +70,10 @@ export default function App() {
   const [mcpApprovals, setMcpApprovals] = useState<McpApproval[]>([]);
   const [mcpApprovalLoading, setMcpApprovalLoading] = useState(false);
   const [mcpApprovalError, setMcpApprovalError] = useState("");
+  const [visionFile, setVisionFile] = useState<RuntimeFile | null>(null);
+  const [visionPrompt, setVisionPrompt] = useState("Describe this image and explain the important visible details.");
+  const [visionAnswer, setVisionAnswer] = useState("");
+  const [visionLoading, setVisionLoading] = useState(false);
   const [renameId, setRenameId] = useState<string | null>(null);
   const [renameTitle, setRenameTitle] = useState("");
   const [screen, setScreen] = useState<Screen>("auth");
@@ -386,6 +390,18 @@ export default function App() {
       .catch(() => Alert.alert("Could not share", "This conversation could not be shared."));
   };
 
+  const askAboutImage = async () => {
+    if (!user || !visionFile || !visionPrompt.trim() || visionLoading) return;
+    setVisionLoading(true); setVisionAnswer("");
+    try { const result = await askAboutRuntimeImage(await user.getIdToken(), visionFile.id, visionPrompt.trim()); setVisionAnswer(result.answer); }
+    catch (error) {
+      const status = (error as { status?: number })?.status;
+      setVisionAnswer(status === 503
+        ? "Vision is unavailable until Workers AI is enabled and the model licence is accepted in Cloudflare."
+        : "Image analysis failed. Confirm the file is a supported JPEG, PNG or WebP image under 4 MB and retry.");
+    } finally { setVisionLoading(false); }
+  };
+
   const openMcpApprovals = async () => {
     setMcpApprovalOpen(true); setMcpApprovalLoading(true); setMcpApprovalError("");
     try { setMcpApprovals(await listMcpApprovals(await user!.getIdToken())); }
@@ -658,7 +674,7 @@ export default function App() {
             <ScrollView style={{ maxHeight: 420 }} keyboardShouldPersistTaps="handled">
               {runtimeFiles.map(item => <View key={item.id} style={styles.conversation}>
                 <View style={styles.flex}><Text style={styles.conversationTitle} numberOfLines={2}>{item.filename}</Text><Text style={styles.conversationMeta}>{(item.size_bytes / 1024).toFixed(1)} KB · {item.status} · {item.mime_type}</Text></View>
-                <Pressable onPress={() => void downloadLibraryFile(item)} hitSlop={8}><Text style={styles.memoryClose}>↓</Text></Pressable>
+                {["image/jpeg","image/png","image/webp"].includes(item.mime_type) && <Pressable onPress={() => { setVisionFile(item); setVisionPrompt("Describe this image and explain the important visible details."); setVisionAnswer(""); }} hitSlop={8}><Text style={styles.memoryClose}>ASK</Text></Pressable>}<Pressable onPress={() => void downloadLibraryFile(item)} hitSlop={8}><Text style={styles.memoryClose}>↓</Text></Pressable>
                 <Pressable onPress={() => removeLibraryFile(item)} hitSlop={8}><Text style={styles.delete}>×</Text></Pressable>
               </View>)}
               {!fileLibraryLoading && runtimeFiles.length === 0 && <Text style={styles.muted}>No files yet. Attach a document in chat or export a conversation.</Text>}
@@ -686,6 +702,19 @@ export default function App() {
               {!mcpApprovalLoading && mcpApprovals.length === 0 && <Text style={styles.muted}>No pending MCP actions.</Text>}
             </ScrollView>
             <View style={styles.modalActions}><Pressable onPress={() => void openMcpApprovals()} style={styles.modalCancel}><Text style={styles.modalCancelText}>Refresh</Text></Pressable><Pressable onPress={() => setMcpApprovalOpen(false)} style={styles.modalSave}><Text style={styles.primaryText}>Done</Text></Pressable></View>
+          </View>
+        </View>
+      </Modal>
+      <Modal visible={Boolean(visionFile)} transparent animationType="slide" onRequestClose={() => setVisionFile(null)}>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Ask Jopearl about this image</Text>
+            <Text style={styles.noticeText}>{visionFile?.filename}</Text>
+            <TextInput value={visionPrompt} onChangeText={setVisionPrompt} placeholder="Ask a question about the image" placeholderTextColor="#777D9A" multiline style={[styles.field,{height:92,paddingTop:12,textAlignVertical:"top"}]} />
+            <Pressable onPress={() => void askAboutImage()} disabled={!visionPrompt.trim() || visionLoading} style={[styles.primary,(!visionPrompt.trim()||visionLoading)&&styles.disabled]}><Text style={styles.primaryText}>{visionLoading?"Analysing image…":"Ask image question"}</Text></Pressable>
+            {visionLoading && <ActivityIndicator color="#9B8CFF" />}
+            {!!visionAnswer && <ScrollView style={{maxHeight:250}}><Text style={styles.noticeText}>{visionAnswer}</Text></ScrollView>}
+            <Pressable onPress={() => setVisionFile(null)} style={styles.modalCancel}><Text style={styles.modalCancelText}>Close</Text></Pressable>
           </View>
         </View>
       </Modal>
