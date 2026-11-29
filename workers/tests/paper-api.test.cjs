@@ -69,7 +69,7 @@ test("authenticated owner-scoped paper bot lifecycle persists state and trade le
  r=await call(db,owner,"/bots/"+created.id+"/candles","POST",{batch_id:"not-warm-0001",candles:[[T0,100,100,100,100,1]]});assert.equal(r.status,409);
  const warmup=Array.from({length:60},(_,i)=>[T0+i*60,100,100,100,100,1]);
  r=await call(db,owner,"/bots/"+created.id+"/candles","POST",{batch_id:"warmup-batch-01",warmup:true,candles:warmup});assert.equal(r.status,200);assert.equal((await r.json()).processed,0);
- const row=db.bots[0],state=JSON.parse(row.state_json);state.pending={side:1,atr:1,strategies:["test"],ts:T0+59*60};row.state_json=JSON.stringify(state);
+ const row=db.bots[0],state=JSON.parse(row.state_json);state.pending={side:1,atr:1,strategies:["momentum_pullback"],ts:T0+59*60};row.state_json=JSON.stringify(state);
  const second={batch_id:"stop-batch-0001",candles:[[T0+60*60,100,100.2,98,98,1]]};
  r=await call(db,owner,"/bots/"+created.id+"/candles","POST",second);assert.equal(r.status,200);const result=await r.json();assert.equal(result.processed,1);assert.equal(result.bot.position,null);assert.equal(result.bot.trade_count,1);assert.equal(db.trades.length,1);
  const revision=db.bots[0].revision;
