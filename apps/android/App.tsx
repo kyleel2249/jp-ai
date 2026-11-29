@@ -483,7 +483,7 @@ export default function App() {
       { text: decision === "approve" ? "Approve and execute" : "Deny", style: decision === "approve" ? "default" : "destructive", onPress: () => void (async () => {
         if (!user) return;
         setMcpApprovalLoading(true);
-        try { await decideMcpApproval(await user.getIdToken(), item.id, decision); setMcpApprovals(await listMcpApprovals(await user.getIdToken())); }
+        try { const result = await decideMcpApproval(await user.getIdToken(), item.id, decision) as {status?:string;result?:unknown}; if (decision === "approve") Alert.alert("MCP tool result", JSON.stringify(result.result ?? result).slice(0, 1800)); setMcpApprovals(await listMcpApprovals(await user.getIdToken())); }
         catch { setMcpApprovalError("The approval could not be completed. Refresh and check its current status before retrying."); }
         finally { setMcpApprovalLoading(false); }
       })() },
