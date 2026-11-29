@@ -55,6 +55,16 @@ jobs:
           path.write_text(content.replace(placeholder, matches[0]["uuid"]))
           print("Resolved D1 database jopearl-ai successfully.")
           PY
+      - name: Provision scalable Vectorize knowledge index
+        working-directory: workers
+        run: |
+          if ! npx wrangler vectorize get jopearl-ai-knowledge --json > /tmp/jopearl-vectorize-index.json 2>&1; then
+            npx wrangler vectorize create jopearl-ai-knowledge --dimensions=768 --metric=cosine
+          fi
+          npx wrangler vectorize list-metadata-index jopearl-ai-knowledge --json > /tmp/jopearl-vectorize-metadata.json 2>&1 || true
+          if ! grep -q 'user_id' /tmp/jopearl-vectorize-metadata.json; then
+            npx wrangler vectorize create-metadata-index jopearl-ai-knowledge --property-name=user_id --type=string
+          fi
       - name: Configure AI encryption secret when supplied
         working-directory: workers
         run: |
