@@ -22,7 +22,7 @@ The repository intentionally does not commit `google-services.json`. Add it as a
 5. On Android, open the downloaded `google-services.json` file in a text viewer, copy its complete contents (including the opening and closing braces), and paste that raw JSON into the secret value. GitHub Actions repository secrets support multiline values; do not Base64-encode it.
 6. Save the secret.
 
-Do not commit the JSON file, paste it into source code, or add it to an ordinary workflow variable. The API key inside this file is a Firebase client key, not a server credential; restrict its Google Cloud API key usage to the intended Android app and APIs.
+Do not commit the JSON file, paste it into source code, or add it to an ordinary workflow variable. The API key inside this file is a Firebase client key, not a server credential. Restrict its API usage to the Firebase Authentication / Identity Toolkit and Secure Token APIs. Do not add Android application restrictions until the release signing certificate fingerprint is configured for this REST client.
 
 ## Build behaviour
 
@@ -34,7 +34,7 @@ When the secret is present, the Android APK workflow:
 - Supplies the values as Expo public build-time variables; the API key is a client identifier, not a server credential.
 - Does not commit the generated Firebase JSON or build-time environment values.
 
-If the secret is absent, the workflow warns and builds without Firebase Gradle integration. A successful APK build in that mode does not prove Firebase is configured.
+If the secret is absent, the workflow warns and builds without Firebase Authentication client configuration. A successful APK build in that mode does not prove Firebase is configured.
 
 ## Enable Email/Password authentication
 
