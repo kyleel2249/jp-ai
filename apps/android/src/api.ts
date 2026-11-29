@@ -77,10 +77,11 @@ export type GeneratedAssistantMessage = {
 };
 
 export async function generateAssistantResponse(
-  token: string, conversationId: string, message: string,
+  token: string, conversationId: string, message: string, requestKey: string,
 ): Promise<GeneratedAssistantMessage> {
   const result = await request<GeneratedAssistantMessage>(token, "/ai/generate", {
     method: "POST",
+    headers: idempotency(requestKey),
     body: JSON.stringify({ conversation_id: conversationId, message }),
   });
   if (!result) throw new ApiError(503);
