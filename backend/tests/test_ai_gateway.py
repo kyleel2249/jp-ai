@@ -4,7 +4,7 @@ from unittest.mock import patch
 import pytest
 from fastapi import HTTPException
 
-from app.api.ai import _complete, _UserWindow, provider_status
+from app.api.ai import _complete, _parse_provider_response, _UserWindow, provider_status
 
 
 def test_ai_gateway_is_disabled_without_provider_secret():
@@ -54,3 +54,26 @@ async def test_gateway_fails_closed_when_provider_is_not_configured():
         await _complete([{"role": "user", "content": "Hello"}])
     assert error.value.status_code == 503
     assert error.value.detail["code"] == "AI_PROVIDER_UNAVAILABLE"
+
+
+def test_xai_responses_api_payload_is_normalized():
+    content, usage = _parse_provider_response("xai", {
+        "output": [
+            {"type": "reasoning", "summary": []},
+            {"type": "message", "content": [
+                {"type": "output_text", "text": "Grok response"},
+            ]},
+        ],
+        "usage": {"input_tokens": 12, "output_tokens": 8, "total_tokens": 20},
+    })
+    assert content == "Grok response"
+    assert usage == {"prompt_tokens": 12, "completion_tokens": 8, "total_tokens": 20}
+
+
+def test_chat_completions_payload_is_normalized():
+    content, usage = _parse_provider_response("openai", {
+        "choices": [{"message": {"content": "OpenAI response"}}],
+        "usage": {"prompt_tokens": 4, "completion_tokens": 3, "total_tokens": 7},
+    })
+    assert content == "OpenAI response"
+    assert usage["total_tokens"] == 7
