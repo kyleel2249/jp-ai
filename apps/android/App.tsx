@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable,
-  SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TextInput, View,
+  SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TextInput, View, Modal,
 } from "react-native";
 import { onAuthStateChanged, signIn, signUp, resetPassword, logOut, firebaseConfigured, type SessionUser } from "./src/auth";
-import { listRemoteConversations, getRemoteConversation, createRemoteConversation, appendRemoteMessage, deleteRemoteConversation } from "./src/api";
+import { listRemoteConversations, getRemoteConversation, createRemoteConversation, appendRemoteMessage, deleteRemoteConversation, renameRemoteConversation } from "./src/api";
 import { loadConversations, saveConversations, type LocalConversation, type LocalMessage } from "./src/storage";
 
 type Screen = "auth" | "home" | "chat";
@@ -22,6 +22,8 @@ export default function App() {
   const [conversations, setConversations] = useState<LocalConversation[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  const [renameId, setRenameId] = useState<string | null>(null);
+  const [renameTitle, setRenameTitle] = useState("");
   const [screen, setScreen] = useState<Screen>("auth");
   const scrollRef = useRef<ScrollView>(null);
   const active = useMemo(() => conversations.find(c => c.id === activeId) ?? null, [conversations, activeId]);
@@ -108,6 +110,16 @@ export default function App() {
       setConversations(prev => prev.map(c => c.id === id ? { ...c, title: remote.title, updatedAt: remote.updated_at, messages } : c));
     } catch { /* Keep the locally cached conversation visible when offline. */ }
   };
+  const saveRename = async () => {
+    const id = renameId;
+    const title = renameTitle.trim();
+    if (!id || !title || !user) return;
+    setConversations(prev => prev.map(c => c.id === id ? { ...c, title, updatedAt: new Date().toISOString() } : c));
+    setRenameId(null);
+    try { await renameRemoteConversation(await user.getIdToken(), id, title); }
+    catch { Alert.alert("Saved on this device", "The title could not be synced to the server yet."); }
+  };
+
   const removeConversation = (id: string) => {
     Alert.alert("Delete conversation?", "This removes the conversation from this device and, when connected, the server.", [
       { text: "Cancel", style: "cancel" },
@@ -171,7 +183,11 @@ export default function App() {
           <Pressable style={styles.newChat} onPress={createConversation}><Text style={styles.newChatIcon}>＋</Text><View style={styles.flex}><Text style={styles.newChatTitle}>Start a conversation</Text><Text style={styles.newChatSub}>Open a fresh workspace</Text></View><Text style={styles.arrow}>›</Text></Pressable>
           <View style={styles.sectionRow}><Text style={styles.sectionTitle}>Recent conversations</Text><Text style={styles.count}>{conversations.length}</Text></View>
           {conversations.length === 0 ? <View style={styles.empty}><Text style={styles.emptyIcon}>✧</Text><Text style={styles.emptyTitle}>Your space is ready</Text><Text style={styles.muted}>Start a conversation. Your messages are saved securely on this device.</Text></View> :
-            conversations.map(c => <Pressable key={c.id} onPress={() => openConversation(c.id)} onLongPress={() => removeConversation(c.id)} style={styles.conversation}><View style={styles.conversationIcon}><Text style={styles.conversationGlyph}>◈</Text></View><View style={styles.flex}><Text style={styles.conversationTitle} numberOfLines={1}>{c.title}</Text><Text style={styles.conversationMeta}>{c.messages.length} messages · {new Date(c.updatedAt).toLocaleDateString()}</Text></View><Pressable onPress={() => removeConversation(c.id)} hitSlop={12}><Text style={styles.delete}>⋯</Text></Pressable></Pressable>)
+            conversations.map(c => <Pressable key={c.id} onPress={() => openConversation(c.id)} onLongPress={() => { setRenameId(c.id); setRenameTitle(c.title); }} style={styles.conversation}><View style={styles.conversationIcon}><Text style={styles.conversationGlyph}>◈</Text></View><View style={styles.flex}><Text style={styles.conversationTitle} numberOfLines={1}>{c.title}</Text><Text style={styles.conversationMeta}>{c.messages.length} messages · {new Date(c.updatedAt).toLocaleDateString()}</Text></View><Pressable onPress={() => Alert.alert("Conversation actions", c.title, [
+              { text: "Cancel", style: "cancel" },
+              { text: "Rename", onPress: () => { setRenameId(c.id); setRenameTitle(c.title); } },
+              { text: "Delete", style: "destructive", onPress: () => removeConversation(c.id) },
+            ])} hitSlop={12}><Text style={styles.delete}>⋯</Text></Pressable></Pressable>)
           }
           <View style={styles.notice}><Text style={styles.noticeTitle}>Phase 1 · Foundation</Text><Text style={styles.noticeText}>Your account and conversation workspace are ready. AI model responses will be activated in the next phase.</Text></View>
         </ScrollView>
@@ -186,6 +202,18 @@ export default function App() {
           <View style={styles.composer}><TextInput value={draft} onChangeText={setDraft} placeholder="Write a message…" placeholderTextColor="#777D9A" style={styles.composerInput} multiline maxLength={100000} /><Pressable onPress={sendMessage} disabled={!draft.trim()} style={[styles.send, !draft.trim() && styles.disabled]}><Text style={styles.sendText}>↑</Text></Pressable></View>
         </View>
       )}
+      <Modal visible={Boolean(renameId)} transparent animationType="fade" onRequestClose={() => setRenameId(null)}>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Rename conversation</Text>
+            <TextInput value={renameTitle} onChangeText={setRenameTitle} autoFocus maxLength={240} placeholder="Conversation title" placeholderTextColor="#777D9A" style={styles.field} />
+            <View style={styles.modalActions}>
+              <Pressable onPress={() => setRenameId(null)} style={styles.modalCancel}><Text style={styles.modalCancelText}>Cancel</Text></Pressable>
+              <Pressable onPress={saveRename} disabled={!renameTitle.trim()} style={[styles.modalSave, !renameTitle.trim() && styles.disabled]}><Text style={styles.primaryText}>Save title</Text></Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -224,5 +252,6 @@ const styles = StyleSheet.create({
   conversation:{flexDirection:"row",alignItems:"center",gap:12,paddingVertical:14,borderBottomWidth:1,borderBottomColor:"#1D233D"},conversationIcon:{width:40,height:40,borderRadius:13,backgroundColor:"#1D2140",alignItems:"center",justifyContent:"center"},conversationGlyph:{color:"#A99DFF",fontSize:20},conversationTitle:{color:"#F0F1FF",fontSize:14,fontWeight:"700"},conversationMeta:{color:"#7F86A5",fontSize:10,marginTop:5},delete:{color:"#9298B5",fontSize:20,paddingHorizontal:7},
   notice:{marginTop:22,padding:15,borderRadius:15,backgroundColor:"#151A30",borderWidth:1,borderColor:"#2D3152"},noticeTitle:{color:"#BDB4FF",fontSize:12,fontWeight:"800"},noticeText:{color:"#969DBB",fontSize:11,lineHeight:17,marginTop:6},
   chatHead:{paddingHorizontal:20,paddingVertical:13,borderBottomWidth:1,borderBottomColor:"#202641",gap:8},back:{color:"#B7AEFF",fontSize:13,fontWeight:"700"},chatTitle:{color:"#F5F6FF",fontSize:15,fontWeight:"800"},messages:{padding:18,paddingBottom:28,flexGrow:1},message:{alignSelf:"flex-end",maxWidth:"88%",backgroundColor:"#37306F",padding:14,borderRadius:16,borderBottomRightRadius:4,marginVertical:7},messageRole:{color:"#C8BEFF",fontSize:9,fontWeight:"800",letterSpacing:1,marginBottom:6},messageText:{color:"#FFFFFF",fontSize:14,lineHeight:21},
+  modalBackdrop:{flex:1,backgroundColor:"rgba(0,0,0,0.72)",justifyContent:"center",padding:24},modalCard:{backgroundColor:"#171B30",borderRadius:20,borderWidth:1,borderColor:"#3A3D65",padding:20},modalTitle:{color:"#F5F6FF",fontSize:18,fontWeight:"800",marginBottom:18},modalActions:{flexDirection:"row",justifyContent:"flex-end",gap:10},modalCancel:{paddingHorizontal:16,paddingVertical:13,borderRadius:12,backgroundColor:"#282D49"},modalCancelText:{color:"#D1D5ED",fontWeight:"700"},modalSave:{paddingHorizontal:18,paddingVertical:13,borderRadius:12,backgroundColor:"#705BEE"},
   composer:{flexDirection:"row",alignItems:"flex-end",gap:10,padding:13,borderTopWidth:1,borderTopColor:"#252B46",backgroundColor:"#101428"},composerInput:{flex:1,maxHeight:120,minHeight:46,borderRadius:15,backgroundColor:"#1B2038",paddingHorizontal:14,paddingTop:13,paddingBottom:11,color:"#FFFFFF",fontSize:14},send:{width:46,height:46,borderRadius:15,backgroundColor:"#705BEE",alignItems:"center",justifyContent:"center"},sendText:{color:"#FFFFFF",fontSize:24,fontWeight:"800"}
 });
