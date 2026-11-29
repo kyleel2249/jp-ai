@@ -125,7 +125,7 @@ def _parse_provider_response(provider: str, data: dict) -> tuple[str, dict]:
 
 
 async def _complete(messages: list[dict[str, str]], db: AsyncSession | None = None,
-                   user_id: str | None = None) -> tuple[str, str, dict]:
+                   user_id: str | None = None) -> tuple[str, str, dict, str]:
     """Try the user's enabled key pool in default-first order, then server fallback.
 
     Keys are decrypted only in process memory, never logged or returned. A failed key
@@ -187,7 +187,7 @@ async def _complete(messages: list[dict[str, str]], db: AsyncSession | None = No
             row = candidate.get("row")
             if row is not None:
                 row.last_used_at = datetime.now(UTC)
-            return content, payload["model"], usage
+            return content, payload["model"], usage, candidate["provider"]
         except httpx.TimeoutException:
             logger.warning("AI provider timeout provider=%s", candidate["provider"])
             last_status = 504
@@ -266,13 +266,13 @@ async def generate(payload: GenerateRequest, request: Request,
     messages.extend({"role": item.role, "content": item.content}
                     for item in history if item.role in {"user", "assistant"})
     async def operation() -> dict:
-        content, model_name, usage = await _complete(messages, db, user["uid"])
+        content, model_name, usage, provider_name = await _complete(messages, db, user["uid"])
         assistant = Message(
             conversation_id=conversation.id,
             user_id=user["uid"],
             role="assistant",
             content=content,
-            model_provider=settings.ai_provider,
+            model_provider=provider_name,
             model_name=model_name,
             token_usage=usage,
         )
