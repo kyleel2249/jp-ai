@@ -141,6 +141,10 @@ export default function App() {
           <Brand />
           <Text style={styles.heading}>{mode === "login" ? "Welcome back" : "Create your account"}</Text>
           <Text style={styles.subheading}>Your intelligence, connected.</Text>
+          {!firebaseConfigured && <View style={styles.notice}>
+            <Text style={styles.noticeTitle}>Firebase setup required</Text>
+            <Text style={styles.noticeText}>This APK has no valid Firebase client configuration. Add the FIREBASE_ANDROID_GOOGLE_SERVICES_JSON GitHub repository secret and rebuild the APK. Sign-in cannot work until a correctly configured build is installed.</Text>
+          </View>}
           <View style={styles.panel}>
             <Text style={styles.label}>EMAIL ADDRESS</Text>
             <TextInput value={email} onChangeText={setEmail} placeholder="you@example.com" placeholderTextColor="#727895" autoCapitalize="none" keyboardType="email-address" autoComplete="email" style={styles.field} />
@@ -232,6 +236,8 @@ function friendlyError(error: unknown): string {
     "auth/too-many-requests": "Too many attempts. Please wait and try again.",
     "auth/network-request-failed": "Network unavailable. Check your connection and try again.",
     "auth/operation-not-allowed": "Email/Password sign-in is not enabled in Firebase Console yet.",
+    "auth/configuration-not-found": "Firebase client configuration is missing. A new APK must be built with the Firebase repository secret.",
+    "auth/api-key-not-valid": "The Firebase Web API key is invalid. Check the Firebase Android configuration and rebuild.",
   };
   return messages[code] ?? (error instanceof Error ? error.message : "Something went wrong. Please try again.");
 }
