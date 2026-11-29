@@ -1,0 +1,17 @@
+{
+  "name": "jopearl-ai-cloudflare-worker",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "dev": "wrangler dev",
+    "typecheck": "tsc --noEmit",
+    "deploy": "wrangler deploy",
+    "db:local": "wrangler d1 migrations apply jopearl-ai --local",
+    "db:remote": "wrangler d1 migrations apply jopearl-ai --remote"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20261129.0",
+    "typescript": "^5.9.3",
+    "wrangler": "^4.50.0"
+  }
+}
