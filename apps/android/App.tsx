@@ -4,7 +4,7 @@ import {
   SafeAreaView, ScrollView, Share, StatusBar, StyleSheet, AppState, Text, TextInput, View, Modal,
 } from "react-native";
 import { onAuthStateChanged, signIn, signUp, resetPassword, logOut, firebaseConfigured, sessionIsSaved, type SessionUser } from "./src/auth";
-import { apiConfigured, listRemoteConversations, getRemoteConversation, createRemoteConversation, appendRemoteMessage, deleteRemoteConversation, renameRemoteConversation } from "./src/api";
+import { apiConfigured, listRemoteConversations, getRemoteConversation, createRemoteConversation, appendRemoteMessage, deleteRemoteConversation, renameRemoteConversation, generateAssistantResponse } from "./src/api";
 import { createSyncEngine, pendingCount, type SyncApi } from "./src/sync";
 import { loadConversations, saveConversations, type LocalConversation, type LocalMessage } from "./src/storage";
 
@@ -26,6 +26,7 @@ export default function App() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [generating, setGenerating] = useState(false);
   const [error, setError] = useState("");
   const [conversations, setConversations] = useState<LocalConversation[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -126,16 +127,55 @@ export default function App() {
 
   const sendMessage = () => {
     const content = draft.trim();
-    if (!content || !active || !user) return;
+    if (!content || !active || !user || generating) return;
+    const conversationId = active.id;
+    const messageId = newId();
+    const message: LocalMessage = { id: messageId, role: "user", content, createdAt: new Date().toISOString(), pending: true };
     setDraft("");
-    const message: LocalMessage = { id: newId(), role: "user", content, createdAt: new Date().toISOString(), pending: true };
     update(prev => prev.map(c => {
-      if (c.id !== active.id) return c;
+      if (c.id !== conversationId) return c;
       const first = !c.messages.length;
       return { ...c, title: first ? content.slice(0, 48) : c.title, titleDirty: first || c.titleDirty, updatedAt: message.createdAt, messages: [...c.messages, message] };
     }));
-    void runSync(active.id);
     requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
+    if (!apiConfigured) return;
+    setGenerating(true);
+    void (async () => {
+      try {
+        // Upload the user message first. The gateway only accepts messages already persisted
+        // under this authenticated user's conversation.
+        await runSync(conversationId);
+        const latest = conversationsRef.current.find(item => item.id === conversationId);
+        const saved = latest?.messages.find(item => item.id === messageId);
+        if (!latest?.remoteId || !saved || saved.pending || saved.rejected) {
+          throw new Error("Your message is saved on this device, but could not reach the AI service.");
+        }
+        const token = await user.getIdToken();
+        const answer = await generateAssistantResponse(token, latest.remoteId, content);
+        update(items => items.map(item => item.id !== conversationId ? item : ({
+          ...item,
+          updatedAt: answer.created_at,
+          messages: item.messages.some(existing => existing.remoteId === answer.id) ? item.messages
+            : [...item.messages, {
+              id: `assistant-${answer.id}`, remoteId: answer.id, role: "assistant",
+              content: answer.content, createdAt: answer.created_at,
+            }],
+        })));
+        requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
+      } catch (error) {
+        const status = (error as { status?: number })?.status;
+        const detail = status === 503
+          ? "AI service is not configured yet. Your message remains saved."
+          : status === 429
+            ? "The AI request limit has been reached. Please try again later."
+            : status === 504
+              ? "The AI service timed out. Your message remains saved."
+              : "Jopearl AI could not generate a response. Your message remains saved; please retry later.";
+        Alert.alert("AI response unavailable", detail);
+      } finally {
+        setGenerating(false);
+      }
+    })();
   };
 
   const openConversation = (id: string) => {
@@ -252,9 +292,9 @@ export default function App() {
           <ScrollView ref={scrollRef} contentContainerStyle={styles.messages} onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}>
             {!active?.messages.length ? <View style={styles.empty}><Text style={styles.emptyIcon}>✧</Text><Text style={styles.emptyTitle}>Start with a thought</Text><Text style={styles.muted}>Your conversation will be saved as you go.</Text></View> :
               active.messages.map(m => <View key={m.id} style={[styles.message, m.role !== "user" && styles.reply]}><Text style={styles.messageRole}>{m.role === "user" ? "YOU" : m.role.toUpperCase()}</Text><Text selectable style={styles.messageText}>{m.content}</Text>{apiConfigured && (m.pending || m.rejected) && <Text style={styles.messageStatus}>{m.rejected ? "Not accepted by server · saved here" : "Waiting to sync"}</Text>}</View>)}
-            <View style={styles.notice}><Text style={styles.noticeTitle}>AI responses coming in Phase 2</Text><Text style={styles.noticeText}>Your messages are saved. The model gateway is not connected yet.</Text></View>
+            {generating && <View style={styles.notice}><Text style={styles.noticeTitle}>Jopearl AI is thinking…</Text><Text style={styles.noticeText}>Your message has been securely sent to the configured AI service.</Text></View>}
           </ScrollView>
-          <View style={styles.composer}><TextInput value={draft} onChangeText={setDraft} placeholder="Write a message…" placeholderTextColor="#777D9A" style={styles.composerInput} multiline maxLength={100000} /><Pressable accessibilityRole="button" accessibilityLabel="Send message" onPress={sendMessage} disabled={!draft.trim()} style={[styles.send, !draft.trim() && styles.disabled]}><Text style={styles.sendText}>↑</Text></Pressable></View>
+          <View style={styles.composer}><TextInput value={draft} onChangeText={setDraft} placeholder="Write a message…" placeholderTextColor="#777D9A" style={styles.composerInput} multiline maxLength={100000} /><Pressable accessibilityRole="button" accessibilityLabel="Send message" onPress={sendMessage} disabled={!draft.trim() || generating} style={[styles.send, (!draft.trim() || generating) && styles.disabled]}><Text style={styles.sendText}>{generating ? "…" : "↑"}</Text></Pressable></View>
         </KeyboardAvoidingView>
       )}
       <Modal visible={Boolean(renameId)} transparent animationType="fade" onRequestClose={() => setRenameId(null)}>
