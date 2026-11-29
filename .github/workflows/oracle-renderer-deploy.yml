@@ -48,11 +48,19 @@ jobs:
       - name: Verify renderer HTTPS health
         env:
           RENDERER_DOMAIN: ${{ secrets.RENDERER_DOMAIN }}
+          BROWSER_DOMAIN: ${{ secrets.BROWSER_DOMAIN }}
         run: |
-          test -n "$RENDERER_DOMAIN" || { echo "::error::Configure RENDERER_DOMAIN."; exit 1; }
+          test -n "$RENDERER_DOMAIN" && test -n "$BROWSER_DOMAIN" || { echo "::error::Configure RENDERER_DOMAIN and BROWSER_DOMAIN."; exit 1; }
           for i in $(seq 1 12); do
             if curl --fail --silent --show-error "https://$RENDERER_DOMAIN/health"; then exit 0; fi
             sleep 10
           done
           echo "::error::OCI renderer HTTPS health check failed."
+          exit 1
+          
+          for i in $(seq 1 12); do
+            if curl --fail --silent --show-error "https://$BROWSER_DOMAIN/health"; then exit 0; fi
+            sleep 10
+          done
+          echo "::error::OCI browser HTTPS health check failed."
           exit 1
