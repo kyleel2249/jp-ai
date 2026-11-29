@@ -40,7 +40,8 @@ export default function App() {
   const [memoryOpen, setMemoryOpen] = useState(false);
   const [providersOpen, setProvidersOpen] = useState(false);
   const [tradingOpen, setTradingOpen] = useState(false);
-  const [mediaOpen, setMediaOpen] = useState(false);\n  const [agentOpsOpen, setAgentOpsOpen] = useState(false);
+  const [mediaOpen, setMediaOpen] = useState(false);
+  const [agentOpsOpen, setAgentOpsOpen] = useState(false);
   const [providerPresets, setProviderPresets] = useState<ProviderPreset[]>([]);
   const [providerCredentials, setProviderCredentials] = useState<ProviderCredential[]>([]);
   const [providerChoice, setProviderChoice] = useState<ProviderId>("openai");
