@@ -12,6 +12,13 @@ async function digest(value:unknown){const bytes=new TextEncoder().encode(JSON.s
 function object(value:any){return value!==null&&typeof value==="object"&&!Array.isArray(value);}
 function response(status:number,data:unknown,headers:Headers){return json(data,status,headers);}
 async function batch(db:D1Database,statements:any[]){return db.batch(statements.map(s=>db.prepare(s.sql).bind(...s.args)));}
+async function limited(env:Env,key:string,maximum:number){
+ const now=Math.floor(Date.now()/1000),bucket=Math.floor(now/60)*60;
+ const result=await env.DB.prepare(`INSERT INTO rate_limits (rate_key,window_start,hits) VALUES (?, ?, 1)
+  ON CONFLICT(rate_key) DO UPDATE SET hits=CASE WHEN window_start=? THEN hits+1 ELSE 1 END,
+  window_start=? RETURNING hits`).bind(key,bucket,bucket,bucket).first<{hits:number}>();
+ return (result?.hits??maximum+1)>maximum;
+}
 function view(row:any,state:any,config:any){
  const last=state.candles.at(-1)??null;
  return {id:row.id,name:row.name,symbol:row.symbol,asset_class:row.asset_class,interval:row.interval,
