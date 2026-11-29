@@ -53,7 +53,7 @@ class FakeD1 {
 }
 const T0=1767607200;
 function req(path,method="GET",body,headers={}){return new Request("https://unit.test/api/v1/trading"+path,{method,headers:{"content-type":"application/json",...headers},body:body===undefined?undefined:JSON.stringify(body)});}
-async function call(db,user,path,method,body,headers){return handlePaperApi(req(path,method,body,headers),{DB:db},{sub:user},new Headers());}
+async function call(db,user,path,method,body,headers){return handlePaperApi(req(path,method,body,headers),{DB:db,PAPER_TRADING_ENABLED:"true"},{sub:user},new Headers());}
 test("authenticated owner-scoped paper bot lifecycle persists state and trade ledger idempotently",async()=>{
  const db=new FakeD1(),owner="owner-1",other="owner-2";
  const body={name:"Safety test",symbol:"BTCUSDT",asset_class:"perpetual",interval:"1m",feed:"push",config:{leverage:5,partial_r:0,break_even_r:0,trail_atr:0},cost_overrides:{fee_bps:0,spread_bps:0,slippage_bps:0,funding_bps_8h:0}};
@@ -63,13 +63,15 @@ test("authenticated owner-scoped paper bot lifecycle persists state and trade le
  r=await call(db,other,"/bots/"+created.id);assert.equal(r.status,404);
  r=await call(db,owner,"/bots/"+created.id+"/candles","POST",{batch_id:"before-start-01",candles:[[T0,100,100,100,100,1]]});assert.equal(r.status,409);
  r=await call(db,owner,"/bots/"+created.id+"/start","POST");assert.equal(r.status,200);assert.equal((await r.json()).status,"running");
- r=await call(db,owner,"/bots/"+created.id+"/candles","POST",{batch_id:"warmup-batch-01",candles:[[T0,100,100,100,100,1]]});assert.equal(r.status,200);assert.equal((await r.json()).processed,1);
- const row=db.bots[0],state=JSON.parse(row.state_json);state.pending={side:1,atr:1,strategies:["test"],ts:T0};row.state_json=JSON.stringify(state);
- const second={batch_id:"stop-batch-0001",candles:[[T0+60,100,100.2,98,98,1]]};
+ r=await call(db,owner,"/bots/"+created.id+"/candles","POST",{batch_id:"not-warm-0001",candles:[[T0,100,100,100,100,1]]});assert.equal(r.status,409);
+ const warmup=Array.from({length:60},(_,i)=>[T0+i*60,100,100,100,100,1]);
+ r=await call(db,owner,"/bots/"+created.id+"/candles","POST",{batch_id:"warmup-batch-01",warmup:true,candles:warmup});assert.equal(r.status,200);assert.equal((await r.json()).processed,0);
+ const row=db.bots[0],state=JSON.parse(row.state_json);state.pending={side:1,atr:1,strategies:["test"],ts:T0+59*60};row.state_json=JSON.stringify(state);
+ const second={batch_id:"stop-batch-0001",candles:[[T0+60*60,100,100.2,98,98,1]]};
  r=await call(db,owner,"/bots/"+created.id+"/candles","POST",second);assert.equal(r.status,200);const result=await r.json();assert.equal(result.processed,1);assert.equal(result.bot.position,null);assert.equal(result.bot.trade_count,1);assert.equal(db.trades.length,1);
  const revision=db.bots[0].revision;
  r=await call(db,owner,"/bots/"+created.id+"/candles","POST",second);assert.equal(r.status,200);assert.deepEqual(await r.json(),result);assert.equal(db.bots[0].revision,revision);assert.equal(db.trades.length,1);
- r=await call(db,owner,"/bots/"+created.id+"/candles","POST",{...second,candles:[[T0+60,100,101,99,100,1]]});assert.equal(r.status,409);
+ r=await call(db,owner,"/bots/"+created.id+"/candles","POST",{...second,candles:[[T0+60*60,100,101,99,100,1]]});assert.equal(r.status,409);
  r=await call(db,other,"/bots/"+created.id+"/stop","POST");assert.equal(r.status,404);
  r=await call(db,owner,"/bots/"+created.id+"/stop","POST");assert.equal(r.status,200);assert.equal((await r.json()).status,"stopped");
  r=await call(db,owner,"/bots/"+created.id,"DELETE");assert.equal(r.status,204);assert.equal(db.bots.length,0);
@@ -83,4 +85,12 @@ test("configuration and malformed candle requests fail closed",async()=>{
  await call(db,"u","/bots/"+bot.id+"/start","POST");
  r=await call(db,"u","/bots/"+bot.id+"/candles","POST",{batch_id:"invalid-candle-01",candles:[[1,1,0,1,1,1]]});
  assert.equal(r.status,422);
+});
+
+test("paper execution stays disabled unless the explicit safety gate is enabled",async()=>{
+ const db=new FakeD1(),body={name:"Locked",symbol:"BTCUSDT",asset_class:"perpetual"};
+ let r=await handlePaperApi(req("/bots","POST",body),{DB:db,PAPER_TRADING_ENABLED:"false"},{sub:"u"},new Headers());
+ assert.equal(r.status,201);const bot=await r.json();
+ r=await handlePaperApi(req("/bots/"+bot.id+"/start","POST"),{DB:db,PAPER_TRADING_ENABLED:"false"},{sub:"u"},new Headers());
+ assert.equal(r.status,503);assert.equal(db.bots[0].status,"stopped");
 });

@@ -3,6 +3,7 @@ import { handlePaperApi } from "./paper-api";
 export interface Env {
   DB: D1Database;
   FIREBASE_PROJECT_ID: string;
+  PAPER_TRADING_ENABLED?: string;
   ALLOWED_ORIGINS?: string;
 }
 type Claims = { sub: string; user_id?: string; aud: string; iss: string; exp: number; iat: number; auth_time?: number; email?: string; email_verified?: boolean };

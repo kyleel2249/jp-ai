@@ -7,6 +7,7 @@ workers_dev = true
 # Set FIREBASE_PROJECT_ID to the Firebase project ID (not the Android package ID).
 # ALLOWED_ORIGINS is a comma-separated list; leave empty for non-browser clients.
 ALLOWED_ORIGINS = ""
+PAPER_TRADING_ENABLED = "false"
 
 [[d1_databases]]
 binding = "DB"

@@ -41,3 +41,9 @@ The Firebase project ID is a non-secret identifier; use a Worker variable rather
 
 ## Limits
 The Worker uses D1-backed request counters, but this simple first-pass limiter is per user and should be replaced with Cloudflare Rate Limiting or a stronger atomic policy before high-volume production use. Workers Free has CPU/request quotas; this design is event-driven and does not keep a process running continuously.
+
+## Paper engine safety gate
+
+The TypeScript paper engine is deterministic and invoked only by authenticated candle-batch requests. It does not poll market feeds and there is no Cron trigger. The first candle batch must be sent with `warmup: true` (up to 150 closed candles); warm-up only primes indicators and cannot open trades. Execution requests are accepted only after at least 60 candles are loaded.
+
+Paper execution is disabled by default through `PAPER_TRADING_ENABLED = "false"` in `wrangler.toml`. Do not change this to `"true"` until the D1 migrations, authenticated API checks, engine regression tests, and operational kill-switch checks have all been reviewed. The stop and kill endpoints remain available regardless of this gate. There is no live-order endpoint or broker execution code.
