@@ -1,6 +1,6 @@
 import {DEFAULT_CONFIG,makeInstrument,newState,PaperEngine,parseCandle,validateConfig,type AssetClass,type BotConfig} from "./engine";
 
-type Env={DB:D1Database};
+type Env={DB:D1Database;PAPER_TRADING_ENABLED?:string};
 class InputError extends Error {}
 type User={sub:string;email?:string};
 const INTERVALS:Record<string,number>={"1m":60,"3m":180,"5m":300,"15m":900};
@@ -41,7 +41,7 @@ async function insertTradeStatements(userId:string,botId:string,trades:any[],rev
 export async function handlePaperApi(request:Request,env:Env,user:User,headers:Headers):Promise<Response>{
  const db=env.DB,url=new URL(request.url),path=url.pathname.replace(/^\/api\/v1\/trading/,"").replace(/\/$/,"")||"/",method=request.method,uid=user.sub;
  try{
-  if(path==="/options"&&method==="GET")return response(200,{mode:"paper",live_trading_available:false,execution:"on-demand",asset_classes:ASSETS,intervals:Object.keys(INTERVALS),strategies:STRATEGIES,defaults:DEFAULT_CONFIG},headers);
+  if(path==="/options"&&method==="GET")return response(200,{mode:"paper",live_trading_available:false,execution:env.PAPER_TRADING_ENABLED==="true"?"enabled-on-demand":"disabled-by-safety-gate",paper_trading_enabled:env.PAPER_TRADING_ENABLED==="true",asset_classes:ASSETS,intervals:Object.keys(INTERVALS),strategies:STRATEGIES,defaults:DEFAULT_CONFIG},headers);
   if(path==="/bots"&&method==="GET"){
    const rows=await db.prepare("SELECT * FROM paper_bots WHERE user_id=? ORDER BY created_at DESC LIMIT 100").bind(uid).all<any>();
    return response(200,{items:(rows.results??[]).map(r=>view(r,parse(r.state_json),parse(r.config_json)))},headers);
@@ -86,6 +86,7 @@ export async function handlePaperApi(request:Request,env:Env,user:User,headers:H
    return response(200,{items:(trades.results??[]).map(t=>({id:t.id,...parse(t.data_json)}))},headers);
   }
   if(action==="start"&&method==="POST"){
+   if(env.PAPER_TRADING_ENABLED!=="true")return response(503,{detail:"Paper execution is disabled by the safety gate"},headers);
    const {cfg,engine}=engineFor(row),body=await bodyJson(request);
    if(engine.state.halt==="max_drawdown"&&body.reset_halt!==true)return response(409,{detail:"Maximum drawdown reached. Review results and explicitly reset the halt."},headers);
    if(body.reset_halt===true)engine.resetHalt();engine.state.pending=null;
@@ -108,6 +109,7 @@ export async function handlePaperApi(request:Request,env:Env,user:User,headers:H
    return new Response(null,{status:204,headers});
   }
   if(action==="candles"&&method==="POST"){
+   if(env.PAPER_TRADING_ENABLED!=="true")return response(503,{detail:"Paper execution is disabled by the safety gate"},headers);
    if(row.status!=="running")return response(409,{detail:"Start the paper bot before submitting candles"},headers);
    const body=await bodyJson(request),candles=parseBatch(body),batchId=body.batch_id??request.headers.get("Idempotency-Key");
    if(typeof batchId!=="string"||!/^[A-Za-z0-9._:-]{8,128}$/.test(batchId))return response(422,{detail:"A stable batch_id (8-128 characters) is required for safe retries"},headers);
@@ -115,7 +117,14 @@ export async function handlePaperApi(request:Request,env:Env,user:User,headers:H
    const old=await db.prepare("SELECT request_hash,response_json FROM paper_batches WHERE bot_id=? AND batch_id=?").bind(id,batchId).first<any>();
    if(old){if(old.request_hash!==hash)return response(409,{detail:"Batch id was already used with different candles"},headers);return response(200,parse(old.response_json),headers);}
    const {cfg,engine}=engineFor(row);let processed=0;
-   for(const candle of candles)if(engine.step(candle))processed++;
+   if(body.warmup===true){
+    if(engine.state.candles.length>=60||engine.state.position||engine.state.pending)return response(409,{detail:"Warm-up is allowed only before paper execution and until 60 candles are loaded"},headers);
+    if(candles.length>150)return response(422,{detail:"Warm-up batches are limited to 150 candles"},headers);
+    engine.warmUp(candles);
+   }else{
+    if(engine.state.candles.length<60)return response(409,{detail:"Load at least 60 closed candles using warmup:true before execution"},headers);
+    for(const candle of candles)if(engine.step(candle))processed++;
+   }
    const next=Number(row.revision)+1,now=Math.floor(Date.now()/1000),botView=view({...row,revision:next,last_checked_at:now},engine.state,cfg),resultBody={processed,bot:botView};
    const stmts:any[]=[
     {sql:"UPDATE paper_bots SET state_json=?,revision=revision+1,last_checked_at=?,last_error=NULL WHERE id=? AND user_id=? AND revision=?",args:[JSON.stringify(engine.state),now,id,uid,row.revision]},
