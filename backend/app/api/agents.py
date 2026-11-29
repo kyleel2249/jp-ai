@@ -62,10 +62,15 @@ class AgentDispatch(BaseModel):
 
 @router.get("")
 async def list_agents(_: CurrentUser) -> dict:
-    return {"agents": [
+    items = [
         {"id": key, "name": value["name"], "description": value["description"]}
         for key, value in AGENTS.items()
-    ]}
+    ]
+    items.append({
+        "id": "orchestrator", "name": "Jopearl Orchestrator",
+        "description": "Coordinates two specialist agents and synthesizes their findings.",
+    })
+    return {"agents": items}
 
 
 class OrchestrateRequest(BaseModel):
