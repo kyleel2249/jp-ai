@@ -1,6 +1,7 @@
 export type DepthLevel = [string, string];
 export type AggTrade = { p: string; q: string; m: boolean; T?: number };
 export type CandleRow = [number,string,string,string,string,string,number];
+export type MarketImpactSide = { requested_notional_usdt:number; filled_notional_usdt:number; vwap:number|null; impact_bps:number|null; fully_filled:boolean };
 export type OrderFlowSnapshot = {
   symbol: string; observed_at: number; source: string; spread_bps:number; data_quality?:{latest_trade_age_ms:number;stale_after_ms:number;status:"fresh"};
   imbalance: { bid_notional: number; ask_notional: number; ratio: number; score: number };
@@ -43,6 +44,13 @@ function trend(rows:CandleRow[]):"bullish"|"bearish"|"neutral"{
   const fast=ema(9),slow=ema(21),last=c.at(-1)!;
   return fast>slow&&last>slow?"bullish":fast<slow&&last<slow?"bearish":"neutral";
 }
+function estimateMarketImpact(levels:{price:number;qty:number}[],side:"buy"|"sell",mid:number,notional:number):MarketImpactSide{
+ const targetQty=notional/mid;let remaining=targetQty,filledQty=0,filledNotional=0;
+ for(const level of levels){if(remaining<=0)break;const qty=Math.min(remaining,level.qty);filledQty+=qty;filledNotional+=qty*level.price;remaining-=qty;}
+ const vwap=filledQty>0?filledNotional/filledQty:null,fullyFilled=remaining<=Math.max(1e-12,targetQty*1e-9);
+ const impact=vwap===null?null:(side==="buy"?(vwap-mid)/mid:(mid-vwap)/mid)*10000;
+ return {requested_notional_usdt:notional,filled_notional_usdt:Number(filledNotional.toFixed(4)),vwap:vwap===null?null:Number(vwap.toFixed(8)),impact_bps:impact===null?null:Number(Math.max(0,impact).toFixed(3)),fully_filled};
+}
 export function analyzeOrderFlow(symbol:string, depth:any, trades:any[], candles:Record<string,CandleRow[]>):OrderFlowSnapshot {
   const bids=(depth.bids as DepthLevel[]).slice(0,20).map(([p,q])=>({price:num(p),qty:num(q)}));
   const asks=(depth.asks as DepthLevel[]).slice(0,20).map(([p,q])=>({price:num(p),qty:num(q)}));
@@ -72,6 +80,8 @@ export function analyzeOrderFlow(symbol:string, depth:any, trades:any[], candles
   const short=spreadBps<=30&&score<=-.12&&deltaPct<=-12&&(aligned==="bearish")&&(absorption.side==="sell"||rejection.side==="bearish"||askWall);
   const reasons:string[]=[];if(Math.abs(score)<.12)reasons.push("Order-book imbalance is below the qualification threshold.");if(Math.abs(deltaPct)<12)reasons.push("Aggressor volume delta is below the qualification threshold.");if(aligned!=="bullish"&&aligned!=="bearish")reasons.push("1m/5m/15m trend is not fully aligned.");if(spreadBps>30)reasons.push("Top-of-book spread exceeds the 30 bps signal-quality ceiling.");if(long||short)reasons.push("Order-book, aggressor flow, liquidity context and timeframe trend agree.");
   const confidence=clamp(Math.round((Math.abs(score)*35+Math.abs(deltaPct)/100*25+(aligned==="mixed"||aligned==="neutral"?0:25)+(absorption.strength*10)+(walls.length?5:0))),0,100);
+  const impactNotional=10000,buyImpact=estimateMarketImpact(asks,"buy",mid,impactNotional),sellImpact=estimateMarketImpact(bids,"sell",mid,impactNotional);
+  const roundTripCost=buyImpact.fully_filled&&sellImpact.fully_filled&&buyImpact.impact_bps!==null&&sellImpact.impact_bps!==null?Number((spreadBps+buyImpact.impact_bps+sellImpact.impact_bps).toFixed(3)):null;
   return {symbol,observed_at:Math.floor(Date.now()/1000),source:"Binance USD-M futures public depth, aggregate trades and klines",spread_bps:Number(spreadBps.toFixed(2)),
     imbalance:{bid_notional:Number(bidN.toFixed(4)),ask_notional:Number(askN.toFixed(4)),ratio:Number(ratio.toFixed(4)),score:Number(score.toFixed(4))},
     liquidity_walls:walls.slice(0,10),volume_delta:{buy_initiated:Number(buy.toFixed(6)),sell_initiated:Number(sell.toFixed(6)),delta:Number(delta.toFixed(6)),delta_pct:Number(deltaPct.toFixed(2))},
