@@ -327,12 +327,12 @@ async def dispatch_team(payload: TeamDispatch, user: CurrentUser, db: Database) 
         execution.error_code = "AI_TEAM_EXECUTION_FAILED"
         await db.commit()
         raise exc
-    except Exception as exc:
+    except (SQLAlchemyError, RuntimeError, ValueError, TypeError):
         execution.status = "failed"
         execution.finished_at = datetime.now(UTC)
         execution.error_code = "AI_TEAM_EXECUTION_FAILED"
         await db.commit()
-        raise HTTPException(status_code=502, detail="Team execution failed") from exc
+        raise HTTPException(status_code=502, detail="Team execution failed") from None
 
 @router.get("/executions")
 async def list_executions(user: CurrentUser, db: Database,
