@@ -7,6 +7,7 @@ import { handleMediaApi } from "./media";
 import { handleRuntimeApi } from "./runtime";
 import { handleOrchestrationApi } from "./orchestration";
 import { handleWorkflowApi } from "./workflow-api";
+import { handleFxApi } from "./fx";
 import { dispatchQueuedAgentJobs } from "./agent-dispatcher";
 
 export interface Env {
@@ -75,6 +76,7 @@ export default { async fetch(request:Request,env:Env):Promise<Response>{
   if(await limited(env,claims.sub)){const h=new Headers(headers);h.set("retry-after","60");return json({detail:"Too many requests"},429,h)}
   if(url.pathname==="/api/v1/capabilities")return await handleCapabilitiesApi(request,env,claims,headers);
   if(url.pathname==="/api/v1/workflows"||url.pathname.startsWith("/api/v1/workflows/"))return await handleWorkflowApi(request,env,claims,headers);
+  if(url.pathname==="/api/v1/markets/fx")return await handleFxApi(request,env,claims,headers);
   if(url.pathname==="/api/v1/orchestration"||url.pathname.startsWith("/api/v1/orchestration/"))return await handleOrchestrationApi(request,env,claims,headers);
   if(url.pathname==="/api/v1/runtime"||url.pathname.startsWith("/api/v1/runtime/")){await env.DB.prepare("INSERT INTO user_profiles(id,email,created_at) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET email=excluded.email").bind(claims.sub,claims.email??null,new Date().toISOString()).run();return await handleRuntimeApi(request,env,claims,headers)}
   if(url.pathname==="/api/v1/media"||url.pathname.startsWith("/api/v1/media/"))return await handleMediaApi(request,env,claims,headers);
