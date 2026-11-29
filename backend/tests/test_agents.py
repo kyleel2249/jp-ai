@@ -10,3 +10,27 @@ def test_orchestrator_selects_relevant_specialist_and_analysis():
 
 def test_orchestrator_uses_research_and_analysis_for_general_tasks():
     assert _select_specialists("Explain how photosynthesis works") == ["research", "analysis"]
+
+
+def test_specialist_registry_contains_requested_delivery_and_frontend_roles():
+    from app.api.agents import AGENTS, TEAMS
+
+    expected = {
+        "principal_software_architect", "senior_full_stack_engineer",
+        "android_capacitor_engineer", "backend_infrastructure_engineer",
+        "cybersecurity_specialist", "devops_engineer", "qa_automation_engineer",
+        "principal_frontend_architect", "senior_software_engineer", "html5_specialist",
+        "javascript_runtime_engineer", "ui_ux_engineer", "accessibility_specialist",
+        "application_security_engineer", "performance_engineer", "automated_testing_expert",
+    }
+    assert expected.issubset(AGENTS)
+    assert set(TEAMS["software_delivery"]["agents"]) == {
+        "principal_software_architect", "senior_full_stack_engineer",
+        "android_capacitor_engineer", "backend_infrastructure_engineer",
+        "cybersecurity_specialist", "devops_engineer", "qa_automation_engineer",
+    }
+    assert set(TEAMS["frontend_experience"]["agents"]) == {
+        "principal_frontend_architect", "senior_software_engineer", "html5_specialist",
+        "javascript_runtime_engineer", "ui_ux_engineer", "accessibility_specialist",
+        "application_security_engineer", "performance_engineer", "automated_testing_expert",
+    }
