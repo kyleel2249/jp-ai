@@ -1,0 +1,57 @@
+# Optional always-on topology for real-time paper trading.
+# Two paid instances: API + dedicated worker. Estimated compute: $14/month total
+# at 0.5 CPU / 512 MB each, before any usage-based bandwidth or AI provider costs.
+# Do not apply without explicit budget approval.
+envVarGroups:
+  - name: jopearl-ai-shared-database
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+
+services:
+  - type: web
+    name: jopearl-ai-api-always-on
+    runtime: docker
+    plan: 0.5c-512mb
+    region: frankfurt
+    branch: main
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    healthCheckPath: /ready
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: FIREBASE_PROJECT_ID
+        value: jopearl-ai
+      - key: TRADING_WORKER_ENABLED
+        value: "false"
+      - key: AI_ENABLED
+        value: "false"
+      - key: AI_PROVIDER
+        value: groq
+      - key: AI_BASE_URL
+        value: https://api.groq.com/openai/v1
+      - key: AI_MODEL
+        value: openai/gpt-oss-20b
+      - key: AI_CREDENTIAL_ENCRYPTION_KEY
+        generateValue: true
+      - fromGroup: jopearl-ai-shared-database
+
+  - type: worker
+    name: jopearl-ai-trading-worker
+    runtime: docker
+    plan: 0.5c-512mb
+    region: frankfurt
+    branch: main
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    dockerCommand: python -m app.trading.worker_entrypoint
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: FIREBASE_PROJECT_ID
+        value: jopearl-ai
+      - key: TRADING_POLL_SECONDS
+        value: "15"
+      - fromGroup: jopearl-ai-shared-database
