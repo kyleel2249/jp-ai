@@ -4,7 +4,7 @@ import {
   SafeAreaView, ScrollView, Share, StatusBar, StyleSheet, AppState, Text, TextInput, View, Modal,
 } from "react-native";
 import { onAuthStateChanged, signIn, signUp, resetPassword, logOut, firebaseConfigured, sessionIsSaved, type SessionUser } from "./src/auth";
-import { apiConfigured, listRemoteConversations, getRemoteConversation, createRemoteConversation, appendRemoteMessage, deleteRemoteConversation, renameRemoteConversation, generateAssistantResponse, dispatchAgent, listMemories, createMemory, updateMemory, deleteMemory, listProviderPresets, listProviderCredentials, addProviderCredential, updateProviderCredential, deleteProviderCredential, uploadRuntimeFile, listRuntimeFiles, deleteRuntimeFile, exportRuntimeFile, runtimeFileDownloadUrl, listMcpApprovals, decideMcpApproval, askAboutRuntimeImage, transcribeRuntimeAudio, runCodeInterpreter, type McpApproval, type RuntimeFile, type SpecialistAgent, type MemoryKind, type UserMemory, type ProviderId, type ProviderPreset, type ProviderCredential, type JPAlphaMode } from "./src/api";
+import { apiConfigured, listRemoteConversations, getRemoteConversation, createRemoteConversation, appendRemoteMessage, deleteRemoteConversation, renameRemoteConversation, generateAssistantResponse, dispatchAgent, listMemories, createMemory, updateMemory, deleteMemory, listProviderPresets, listProviderCredentials, addProviderCredential, updateProviderCredential, deleteProviderCredential, uploadRuntimeFile, listRuntimeFiles, deleteRuntimeFile, exportRuntimeFile, runtimeFileDownloadUrl, listMcpApprovals, decideMcpApproval, askAboutRuntimeImage, ocrRuntimeImage, transcribeRuntimeAudio, runCodeInterpreter, type McpApproval, type RuntimeFile, type SpecialistAgent, type MemoryKind, type UserMemory, type ProviderId, type ProviderPreset, type ProviderCredential, type JPAlphaMode } from "./src/api";
 import { createSyncEngine, pendingCount, type SyncApi } from "./src/sync";
 import TradingScreen from "./src/TradingScreen";
 import MediaStudio from "./MediaStudio";
@@ -76,6 +76,8 @@ export default function App() {
   const [visionPrompt, setVisionPrompt] = useState("Describe this image and explain the important visible details.");
   const [visionAnswer, setVisionAnswer] = useState("");
   const [visionLoading, setVisionLoading] = useState(false);
+  const [ocrLoading, setOcrLoading] = useState(false);
+  const [ocrText, setOcrText] = useState("");
   const [audioFile, setAudioFile] = useState<RuntimeFile | null>(null);
   const [audioTranscript, setAudioTranscript] = useState("");
   const [audioVtt, setAudioVtt] = useState("");
@@ -469,6 +471,14 @@ export default function App() {
     } finally { setVisionLoading(false); }
   };
 
+  const runImageOcr = async () => {
+    if (!user || !visionFile || ocrLoading) return;
+    setOcrLoading(true); setOcrText("");
+    try { const result = await ocrRuntimeImage(await user.getIdToken(), visionFile.id); setOcrText(result.text || "No readable text was detected."); }
+    catch (error) { const status=(error as {status?:number})?.status; setOcrText(status===503?"OCR is unavailable until image vision is enabled in Cloudflare.":"OCR failed. Confirm the image is a supported JPEG, PNG or WebP under 4 MB."); }
+    finally { setOcrLoading(false); }
+  };
+
   const openMcpApprovals = async () => {
     setMcpApprovalOpen(true); setMcpApprovalLoading(true); setMcpApprovalError("");
     try { setMcpApprovals(await listMcpApprovals(await user!.getIdToken())); }
@@ -788,6 +798,9 @@ export default function App() {
             <Text style={styles.modalTitle}>Ask Jopearl about this image</Text>
             <Text style={styles.noticeText}>{visionFile?.filename}</Text>
             <TextInput value={visionPrompt} onChangeText={setVisionPrompt} placeholder="Ask a question about the image" placeholderTextColor="#777D9A" multiline style={[styles.field,{height:92,paddingTop:12,textAlignVertical:"top"}]} />
+            <Pressable onPress={() => void runImageOcr()} disabled={ocrLoading} style={[styles.secondary,ocrLoading&&styles.disabled]}><Text style={styles.secondaryText}>{ocrLoading?"Reading text…":"Extract text (OCR)"}</Text></Pressable>
+            {ocrLoading && <ActivityIndicator color="#9B8CFF" />}
+            {!!ocrText && <ScrollView style={{maxHeight:180}}><Text style={styles.noticeText}>{ocrText}</Text></ScrollView>}
             <Pressable onPress={() => void askAboutImage()} disabled={!visionPrompt.trim() || visionLoading} style={[styles.primary,(!visionPrompt.trim()||visionLoading)&&styles.disabled]}><Text style={styles.primaryText}>{visionLoading?"Analysing image…":"Ask image question"}</Text></Pressable>
             {visionLoading && <ActivityIndicator color="#9B8CFF" />}
             {!!visionAnswer && <ScrollView style={{maxHeight:250}}><Text style={styles.noticeText}>{visionAnswer}</Text></ScrollView>}
