@@ -23,6 +23,7 @@ Updated: 2026-11-29
 - Added regression coverage for export formats, private downloads, user ownership, exact index cleanup, MCP queueing, denial and ownership isolation.
 - Added authenticated image Q&A for private JPEG/PNG/WebP files using Cloudflare Llama 3.2 Vision, exposed as an Android “ASK” action and a JP-Alpha runtime tool. It is gated by `AI_VISION_ENABLED=false` by default; enabling requires Meta licence acceptance and conscious acceptance of metered Workers AI usage. Image Q&A is bounded to 4 MB and does not infer sensitive personal attributes.
 - Strengthened the existing Binance order-flow engine with 30-second stale-trade rejection, crossed/locked order-book rejection, reported spread basis points and a 30 bps signal-qualification ceiling. Trading remains advisory and execution-disabled.
+- Added private audio transcription for stored MP3/WAV/WebM/OGG/MP4/AAC files using Cloudflare Whisper large-v3-turbo, with a 2 MB ceiling, owner checks, audit logging, Android transcript display and TXT export. It is gated by `AI_AUDIO_TRANSCRIPTION_ENABLED=false` because the model is metered; live audio and video transcription are not implemented.
 
 ## Remaining major deliverables
 
@@ -32,7 +33,7 @@ Updated: 2026-11-29
 4. A scalable vector index and hybrid lexical/vector retrieval with reranking, full chunk lifecycle and evaluation datasets. Current semantic retrieval is still a bounded scan of up to 400 chunks.
 5. Sandboxed PDF, DOCX, XLSX, PPTX and OCR ingestion with page/sheet/slide provenance, archive-bomb limits and macro/script non-execution.
 6. OCR, direct inline chat image input, additional image formats/transforms and document-image extraction. Private stored-image Q&A is implemented behind the explicit vision feature gate.
-7. Audio transcription and video transcription/understanding pipelines.
+7. Live audio understanding and video transcription/understanding. Stored audio-file transcription is implemented behind the explicit metered-use gate.
 8. Real MP4 rendering/muxing, captioning, editing and export. Text-to-video and image-to-video require an approved generative video model; no such model is enabled.
 9. Durable autonomous agent job orchestration with budgets, checkpoints, idempotency, cancellation, approval gates, retries and rollback/compensation.
 10. Agent evaluation dashboards and trace correlation with task-level quality metrics, latency, cost and tool failure analytics.
