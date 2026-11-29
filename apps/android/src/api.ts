@@ -95,10 +95,11 @@ export async function getAiProviderStatus(token: string): Promise<{
 }
 
 
-export type SpecialistAgent = "general" | "research" | "writing" | "coding" | "analysis" | "planning";
+export type SpecialistAgent = "general" | "research" | "writing" | "coding" | "analysis" | "planning" | "orchestrator";
 export type AgentDispatchResult = {
   id: string;
   agent: SpecialistAgent;
+  specialists?: string[];
   status: "succeeded";
   content: string;
   model: string;
@@ -110,9 +111,13 @@ export type AgentDispatchResult = {
 export async function dispatchAgent(
   token: string, agent: SpecialistAgent, task: string, conversationId: string,
 ): Promise<AgentDispatchResult> {
-  const result = await request<AgentDispatchResult>(token, "/agents/dispatch", {
+  const path = agent === "orchestrator" ? "/agents/orchestrate" : "/agents/dispatch";
+  const body = agent === "orchestrator"
+    ? { task, conversation_id: conversationId }
+    : { agent, task, conversation_id: conversationId };
+  const result = await request<AgentDispatchResult>(token, path, {
     method: "POST",
-    body: JSON.stringify({ agent, task, conversation_id: conversationId }),
+    body: JSON.stringify(body),
   });
   if (!result) throw new ApiError(503);
   return result;
