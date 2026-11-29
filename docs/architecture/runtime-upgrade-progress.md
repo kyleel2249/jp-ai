@@ -129,3 +129,26 @@ Interactive computer-use (click/type/screenshots/persistent sessions), MCP OAuth
 - Workflow task input is bounded and treated as untrusted context. This is a limited scheduled agent-step executor, not a general-purpose external-action executor. Browser interaction, MCP actions, trading, arbitrary code and irreversible operations are not enabled by this dispatcher.
 - Cron execution requires remote migration 0011 and a deployed Worker with Cron enabled. It has not been verified against the live Cloudflare environment.
 
+
+
+## Latest implementation tranche — 29 November 2026
+
+### Verified in GitHub Actions
+- The workflow-dispatcher foundation and prior FX reference work remain green.
+- Scheduled workflow evaluation was added as a separate worker: it evaluates succeeded workflows with JP-Alpha against correctness, completeness, groundedness and policy compliance, then stores the four scores and notes.
+- Workflow steps now have bounded retry metadata (default three attempts, configurable 1–5), exponential backoff, lease timestamps and scheduled recovery for expired running steps.
+- MCP OAuth support now includes authorization-server discovery, explicit issuer trust, user-approved scopes, PKCE S256, encrypted temporary transactions, authorization-code exchange, encrypted access/refresh tokens, automatic token refresh with scope-escalation checks, and local plus provider revocation when an endpoint is advertised.
+- Interpreter workspace storage now supports user-owned workspaces, up to 20 text files, 512 KiB total, 64 KiB per file and a curated Pyodide package allowlist (numpy, pandas, scipy, matplotlib, sympy). Python execution mounts and persists workspace files; JavaScript mounts workspace files read-only. Execution remains disposable and network-restricted.
+- A separate FFmpeg renderer container was added. It transcodes a single bounded media source into MP4 and writes output to private R2 storage. The worker has authenticated primary/secondary renderer routing and returns the private asset through the existing media library.
+- The renderer also includes Tesseract + Poppler scanned-PDF/image OCR, with page, byte and time limits.
+- OCI cloud-init, Docker Compose, Caddy HTTPS reverse proxy, GHCR image build/publish and a manual GitHub Actions SSH deployment workflow are included.
+
+### Deployment and verification boundaries
+- The GHCR image build workflow succeeded for the first renderer build. A subsequent build including OCR is being validated separately.
+- Worker typecheck/tests passed on the OAuth and retry foundations. Two intermediate workspace commits failed because a literal escape sequence was inserted into TypeScript; the source was corrected, and the newer CI runs are the authoritative verification.
+- Oracle compute is not provisioned: OCI tenancy, home region, VM capacity, SSH key, DNS and R2 credentials are external account operations. The manual deployment workflow waits for the repository secrets documented in `infra/oracle/README.md`.
+- The renderer is not reachable until the VM and HTTPS domain are configured. Keep `MEDIA_VIDEO_ENABLED=false` until the authenticated render, private R2 retrieval and failover tests pass.
+- OCR currently accepts a short-lived HTTPS source URL from an allowlisted host. It is not yet automatically invoked during PDF upload/indexing.
+- Workflow actions remain deliberately allowlisted to JP-Alpha task steps; arbitrary external side effects, broker actions and unreviewed MCP execution are not run by the scheduler.
+- Interactive persistent browser sessions and user handoff are not yet implemented. Browser Run remains guarded read-only page rendering.
+- Live bid/ask FX from multiple broker venues, streaming FX, live audio/video, generative video-provider integration and fully inline multimodal Android chat remain outstanding. Existing public FX sources are daily reference-rate cross-checks only.
