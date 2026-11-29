@@ -8,6 +8,7 @@ import { apiConfigured, listRemoteConversations, getRemoteConversation, createRe
 import { createSyncEngine, pendingCount, type SyncApi } from "./src/sync";
 import TradingScreen from "./src/TradingScreen";
 import MediaStudio from "./MediaStudio";
+import AgentOperations from "./src/AgentOperations";
 import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
@@ -39,7 +40,7 @@ export default function App() {
   const [memoryOpen, setMemoryOpen] = useState(false);
   const [providersOpen, setProvidersOpen] = useState(false);
   const [tradingOpen, setTradingOpen] = useState(false);
-  const [mediaOpen, setMediaOpen] = useState(false);
+  const [mediaOpen, setMediaOpen] = useState(false);\n  const [agentOpsOpen, setAgentOpsOpen] = useState(false);
   const [providerPresets, setProviderPresets] = useState<ProviderPreset[]>([]);
   const [providerCredentials, setProviderCredentials] = useState<ProviderCredential[]>([]);
   const [providerChoice, setProviderChoice] = useState<ProviderId>("openai");
@@ -608,6 +609,7 @@ export default function App() {
           <Text style={styles.homeTitle}>Good to see you.</Text>
           <Text style={styles.subheading}>What would you like to work on?</Text>
           {!sessionIsSaved() && <View style={styles.notice}><Text style={styles.noticeTitle}>Sign-in not saved on this device</Text><Text style={styles.noticeText}>You can keep working, but you will need to sign in again after closing the app.</Text></View>}
+          <Pressable accessibilityRole="button" style={styles.memoryShortcut} onPress={() => setAgentOpsOpen(true)}><Text style={styles.memoryShortcutIcon}>⌁</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>JP-Alpha operations</Text><Text style={styles.memoryShortcutSub}>Durable agent jobs, approvals, traces and evaluation metrics</Text></View><Text style={styles.arrow}>›</Text></Pressable>
           <Pressable accessibilityRole="button" style={styles.memoryShortcut} onPress={() => setTradingOpen(true)}><Text style={styles.memoryShortcutIcon}>↗</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>Auto trading bot</Text><Text style={styles.memoryShortcutSub}>Paper scalping for forex, crypto, stocks, indices and perpetuals</Text></View><Text style={styles.arrow}>›</Text></Pressable>
           {apiConfigured && <>
             <Pressable style={styles.memoryShortcut} onPress={() => { setSandboxOpen(true); setSandboxResult(""); }}><Text style={styles.memoryShortcutIcon}>⌘</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>Python / JavaScript sandbox</Text><Text style={styles.memoryShortcutSub}>Run isolated code and export the output</Text></View><Text style={styles.arrow}>›</Text></Pressable>
@@ -821,6 +823,11 @@ export default function App() {
             {!!sandboxResult && <ScrollView style={{maxHeight:220}}><Text style={styles.noticeText}>{sandboxResult}</Text></ScrollView>}
             {!!sandboxResult && <Pressable onPress={() => void exportSandboxOutput()} style={styles.modalSave}><Text style={styles.primaryText}>Export output TXT</Text></Pressable>}
           </View>
+        </View>
+      </Modal>
+      <Modal visible={agentOpsOpen} transparent animationType="slide" onRequestClose={() => setAgentOpsOpen(false)}>
+        <View style={styles.modalBackdrop}>
+          <AgentOperations getToken={() => user!.getIdToken()} onClose={() => setAgentOpsOpen(false)} />
         </View>
       </Modal>
       <Modal visible={Boolean(renameId)} transparent animationType="fade" onRequestClose={() => setRenameId(null)}>
