@@ -13,6 +13,12 @@ export async function listRemoteConversations(token: string) {
   const result = await request<{items: Array<{id:string;title:string;updated_at:string}>}>(token, "/conversations");
   return result?.items.map(c => ({ id:c.id, title:c.title, updatedAt:c.updated_at, messages:[] })) ?? null;
 }
+export async function getRemoteConversation(token: string, conversationId: string) {
+  if (conversationId.startsWith("local-")) return null;
+  return request<{id:string;title:string;updated_at:string;messages:Array<{id:string;role:"user";content:string;created_at:string}>}>(
+    token, `/conversations/${encodeURIComponent(conversationId)}`
+  );
+}
 export async function createRemoteConversation(token: string, title: string) {
   return request<{id:string}>(token, "/conversations", { method:"POST", body:JSON.stringify({title}) });
 }
