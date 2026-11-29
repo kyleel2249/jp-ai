@@ -44,3 +44,17 @@ test("market regime classifier distinguishes trend, compression and insufficient
  const compressed=Array.from({length:60},(_,i)=>{const close=100+i*.001;const width=i>=50?.001:.1;return [i,String(close),String(close+width),String(close-width),String(close),String(1),i+1];});
  assert.equal(classifyMarketRegime(compressed).state,"compression");
 });
+
+test("estimates visible-depth market impact and flags insufficient depth",()=>{
+ const bids=Array.from({length:20},(_,i)=>[String(100-i*.01),"100"]);
+ const asks=Array.from({length:20},(_,i)=>[String(100.1+i*.01),"100"]);
+ const trades=Array.from({length:30},()=>({p:"100.05",q:"1",m:false}));
+ const result=analyzeOrderFlow("BTCUSDT",{bids,asks},trades,{"1m":rows(1),"5m":rows(1),"15m":rows(1)});
+ assert.equal(result.market_impact.sample_notional_usdt,10000);
+ assert.equal(result.market_impact.buy.fully_filled,true);
+ assert.equal(result.market_impact.sell.fully_filled,true);
+ assert.ok(result.market_impact.estimated_round_trip_cost_bps>=result.spread_bps);
+ const thin=analyzeOrderFlow("BTCUSDT",{bids:[["100","0.01"]],asks:[["100.1","0.01"]]},trades,{"1m":rows(1),"5m":rows(1),"15m":rows(1)});
+ assert.equal(thin.market_impact.buy.fully_filled,false);
+ assert.equal(thin.market_impact.estimated_round_trip_cost_bps,null);
+});
