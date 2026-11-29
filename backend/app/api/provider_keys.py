@@ -24,7 +24,7 @@ CurrentUser = Annotated[dict, Depends(require_user)]
 
 PROVIDERS = {
     "openai": {"name": "OpenAI", "base_url": "https://api.openai.com/v1", "model": "gpt-4.1-mini"},
-    "xai": {"name": "xAI / Grok", "base_url": "https://api.x.ai/v1", "model": "grok-3-mini"},
+    "xai": {"name": "xAI / Grok", "base_url": "https://api.x.ai/v1", "model": "grok-4.7"},
     "gemini": {"name": "Google Gemini", "base_url": "https://generativelanguage.googleapis.com/v1beta/openai", "model": "gemini-2.5-flash"},
     "groq": {"name": "Groq", "base_url": "https://api.groq.com/openai/v1", "model": "openai/gpt-oss-20b"},
     "deepseek": {"name": "DeepSeek", "base_url": "https://api.deepseek.com/v1", "model": "deepseek-chat"},
