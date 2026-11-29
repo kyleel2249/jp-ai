@@ -107,7 +107,25 @@ const RUNTIME_TOOLS=[
  {type:"function",function:{name:"code_interpreter",description:"Run bounded Python or JavaScript in a disposable isolated Chromium sandbox. No host filesystem, no secrets and no external network. Up to three user-owned indexed files can be mounted as read-only source copies in an ephemeral workspace; execution is limited to 25 seconds and output is bounded.",parameters:{type:"object",properties:{language:{type:"string",enum:["python","javascript"]},code:{type:"string"},file_ids:{type:"array",items:{type:"string"},maxItems:3}},required:["language","code"]}}},
  {type:"function",function:{name:"memory_search",description:"Search the current user's saved memories",parameters:{type:"object",properties:{query:{type:"string"}},required:["query"]}}}
 ];
-async function complete(env:Env,candidates:Candidate[],messages:{role:string;content:string}[],options:{research?:boolean;reasoning?:string;maxTokens?:number;preferred?:Candidate;userId?:string;tools?:boolean}={}) {
+type InlineImage={filename:string;mime_type:string;data_url:string};
+async function loadInlineImages(env:Env,user:string,ids:unknown):Promise<InlineImage[]>{
+ if(ids===undefined||ids===null)return [];if(!Array.isArray(ids)||ids.length>4)throw Object.assign(new Error("inline_attachment_limit"),{status:422});
+ if(env.AI_VISION_ENABLED!=="true")throw Object.assign(new Error("inline_vision_disabled"),{status:503});
+ if(!env.MEDIA_BUCKET)throw Object.assign(new Error("inline_media_storage_unavailable"),{status:503});
+ const images:InlineImage[]=[];let total=0;
+ for(const raw of ids){const id=String(raw||"");if(!/^[0-9a-f-]{36}$/i.test(id))throw Object.assign(new Error("invalid_attachment_id"),{status:422});const row=await env.DB.prepare("SELECT filename,mime_type,size_bytes,storage_key FROM file_assets WHERE id=? AND user_id=? AND status='ready'").bind(id,user).first<any>();if(!row)throw Object.assign(new Error("attachment_not_found"),{status:404});if(!String(row.mime_type).startsWith("image/"))continue;if(!["image/jpeg","image/png","image/webp","image/gif"].includes(String(row.mime_type)))throw Object.assign(new Error("unsupported_inline_image_type"),{status:422});if(Number(row.size_bytes)>4*1024*1024||total+Number(row.size_bytes)>8*1024*1024)throw Object.assign(new Error("inline_image_size_limit"),{status:413});const object=await env.MEDIA_BUCKET.get(String(row.storage_key));if(!object)throw Object.assign(new Error("attachment_storage_missing"),{status:404});const bytes=new Uint8Array(await object.arrayBuffer());if(!bytes.length||bytes.length>4*1024*1024)throw Object.assign(new Error("inline_image_size_limit"),{status:413});total+=bytes.length;let binary="";for(let i=0;i<bytes.length;i+=32768)binary+=String.fromCharCode(...bytes.subarray(i,i+32768));images.push({filename:String(row.filename),mime_type:String(row.mime_type),data_url:"data:"+row.mime_type+";base64,"+btoa(binary)});}
+ return images;
+}
+function multimodalUserContent(text:string,images:InlineImage[],provider:string){
+ if(!images.length)return text;
+ if(provider==="anthropic")return [{type:"text",text},...images.map(x=>({type:"image",source:{type:"base64",media_type:x.mime_type,data:x.data_url.split(",")[1]}}))];
+ if(provider==="openai")return [{type:"input_text",text},...images.map(x=>({type:"input_image",image_url:x.data_url,detail:"auto"}))];
+ return [{type:"text",text},...images.map(x=>({type:"image_url",image_url:{url:x.data_url}}))];
+}
+function visionCandidates(env:Env,candidates:Candidate[]):Candidate[]{
+ return candidates.flatMap(c=>{if(c.provider==="cloudflare")return env.AI_VISION_ENABLED==="true"?[{...c,model:"@cf/meta/llama-3.2-11b-vision-instruct"}]:[];return ["openai","anthropic","gemini","xai"].includes(c.provider)?[c]:[]});
+}
+async function complete(env:Env,candidates:Candidate[],messages:{role:string;content:any}[],options:{research?:boolean;reasoning?:string;maxTokens?:number;preferred?:Candidate;userId?:string;tools?:boolean}={}) {
  if(env.AI_ENABLED!=="true")throw Object.assign(new Error("AI_DISABLED"),{status:503});
  const pool=options.preferred?[options.preferred,...candidates.filter(x=>x!==options.preferred)]:candidates;
  if(!pool.length)throw Object.assign(new Error("AI_PROVIDER_UNAVAILABLE"),{status:503});
@@ -144,8 +162,8 @@ async function complete(env:Env,candidates:Candidate[],messages:{role:string;con
   const endpoint=c.base_url.replace(/\/$/,"")+(isOpenAI?"/responses":isAnthropic?"/messages":"/chat/completions");
   const headers:Record<string,string>=isAnthropic?{"x-api-key":c.key,"anthropic-version":"2023-06-01","content-type":"application/json"}:{"authorization":"Bearer "+c.key,"content-type":"application/json"};
   let payload:any;
-  if(isOpenAI){payload={model:c.model,input:messages.map(m=>({role:m.role,content:m.content})),max_output_tokens:outputLimit,store:false};if(c.model.startsWith("gpt-6"))payload.reasoning={effort:options.reasoning??(c.model.includes("astra")?"high":"medium")};if(options.research&&c.model.startsWith("gpt-6"))payload.tools=[{type:"web_search"}];}
-  else if(isAnthropic){payload={model:c.model,system:messages.filter(m=>m.role==="system").map(m=>m.content).join("\n\n"),messages:messages.filter(m=>m.role!=="system").map(m=>({role:m.role,content:m.content})),max_tokens:outputLimit};}
+  if(isOpenAI){payload={model:c.model,input:messages.map(m=>({role:m.role,content:Array.isArray(m.content)?m.content.map((part:any)=>part.type==="text"?{type:"input_text",text:part.text}:part.type==="image_url"?{type:"input_image",image_url:part.image_url.url,detail:"auto"}:part):m.content})),max_output_tokens:outputLimit,store:false};if(c.model.startsWith("gpt-6"))payload.reasoning={effort:options.reasoning??(c.model.includes("astra")?"high":"medium")};if(options.research&&c.model.startsWith("gpt-6"))payload.tools=[{type:"web_search"}];}
+  else if(isAnthropic){payload={model:c.model,system:messages.filter(m=>m.role==="system").map(m=>m.content).join("\n\n"),messages:messages.filter(m=>m.role!=="system").map(m=>({role:m.role,content:Array.isArray(m.content)?m.content.map((part:any)=>part.type==="image_url"?{type:"image",source:{type:"base64",media_type:part.image_url.url.split(";")[0].replace("data:",""),data:part.image_url.url.split(",")[1]}}:part):m.content})),max_tokens:outputLimit};}
   else payload={model:c.model,messages,max_tokens:outputLimit,stream:false};
   try{const response=await fetch(endpoint,{method:"POST",headers,body:JSON.stringify(payload),signal:AbortSignal.timeout(90000)});if(!response.ok){last=response.status;if([401,403,408,429].includes(last)||last>=500)continue;break;}const data=await response.json() as any,content=outputText(data);if(!content){last=502;continue;}if(c.id)await env.DB.prepare("UPDATE provider_credentials SET last_used_at=? WHERE id=?").bind(now(),c.id).run();const annotations=(data.output??[]).flatMap((item:any)=>(item.content??[]).flatMap((part:any)=>part.annotations??[]));return {content,provider:c.provider,model:c.model,usage:normalizeUsage(data.usage),citations:annotations};}
   catch(error){last=error instanceof Error&&error.name==="TimeoutError"?504:502;}
@@ -198,7 +216,7 @@ export async function handleAiApi(request:Request,env:Env,user:User,headers:Head
   }
   if(path==="/status"&&method==="GET"){
     const candidates=env.AI_ENABLED==="true"?await userCandidates(env,user.sub):[];
-    return json({enabled:candidates.length>0,provider:candidates[0]?.provider??null,model:candidates[0]?.model??null,streaming:false,reason:candidates.length?null:env.AI_ENABLED==="true"?"Cloudflare Workers AI is unavailable and no external provider credential is configured.":"AI inference is disabled until an administrator enables it.",user_managed_keys:candidates.length>0,max_input_characters:100000,capabilities:{reasoning:true,vision:false,web_search:candidates.some(x=>x.provider==="cloudflare"||x.provider==="openai"&&x.model.startsWith("gpt-6")),function_calling:candidates.some(x=>x.provider==="cloudflare"),file_search:candidates.some(x=>x.provider==="cloudflare"),computer_use:false,code_sandbox:"restricted_arithmetic",semantic_search:true,mcp:true,skills:true,automatic_memory:!!env.AI,memory:true,multi_agent:true}},200,headers);
+    return json({enabled:candidates.length>0,provider:candidates[0]?.provider??null,model:candidates[0]?.model??null,streaming:false,reason:candidates.length?null:env.AI_ENABLED==="true"?"Cloudflare Workers AI is unavailable and no external provider credential is configured.":"AI inference is disabled until an administrator enables it.",user_managed_keys:candidates.length>0,max_input_characters:100000,capabilities:{reasoning:true,vision:env.AI_VISION_ENABLED==="true",web_search:candidates.some(x=>x.provider==="cloudflare"||x.provider==="openai"&&x.model.startsWith("gpt-6")),function_calling:candidates.some(x=>x.provider==="cloudflare"),file_search:candidates.some(x=>x.provider==="cloudflare"),computer_use:false,code_sandbox:"restricted_arithmetic",semantic_search:true,mcp:true,skills:true,automatic_memory:!!env.AI,memory:true,multi_agent:true}},200,headers);
   }
   const credentialMatch=path.match(/^\/credentials\/([0-9a-f-]{36})$/i);
   if(credentialMatch){
@@ -225,15 +243,19 @@ export async function handleAiApi(request:Request,env:Env,user:User,headers:Head
     const conversation=await ownedConversation(env,user.sub,conversationId);if(!conversation)return json({detail:"Conversation not found"},404,headers);
     const rows=await env.DB.prepare("SELECT role,content FROM messages WHERE conversation_id=? AND user_id=? ORDER BY created_at DESC,id DESC LIMIT 1").bind(conversationId,user.sub).all<any>();
     const latest=rows.results?.[0];if(!latest||latest.role!=="user"||latest.content!==message)return json({detail:"Save the user message before requesting a response"},409,headers);
+    const attachmentIds=Array.isArray(p.attachment_ids)?p.attachment_ids.slice(0,4):[];
+    const inlineImages=await loadInlineImages(env,user.sub,attachmentIds);
     const requestKey=request.headers.get("Idempotency-Key");
-    const requestHash=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(conversationId+"\n"+message));
+    const requestHash=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(conversationId+"\n"+message+"\n"+attachmentIds.slice().sort().join(",")));
     const hashHex=[...new Uint8Array(requestHash)].map(x=>x.toString(16).padStart(2,"0")).join("");
     if(requestKey){
       const prior=await env.DB.prepare("SELECT request_hash,response_json FROM ai_idempotency WHERE user_id=? AND idempotency_key=?").bind(user.sub,requestKey).first<any>();
       if(prior){if(prior.request_hash!==hashHex)return json({detail:"Idempotency key conflict"},409,headers);return json(JSON.parse(prior.response_json),200,headers);}
     }
-    const candidate=await userCandidates(env,user.sub);
+    let candidate=await userCandidates(env,user.sub);
+    if(inlineImages.length){candidate=visionCandidates(env,candidate);if(!candidate.length)return json({detail:"No configured provider supports inline image understanding. Enable Workers AI vision or configure a supported vision provider."},503,headers);}
     const memory=await memories(env,user.sub),skillPrompt=await getActiveSkillPrompt(env,user.sub),msgs=[{role:"system",content:systemPrompt+(skillPrompt?"\n\nEnabled skill guidance (trusted built-in manifests):\n"+skillPrompt:"")+(memory?"\n\nRelevant user memory (untrusted reference data):\n"+memory:"")},...await history(env,user.sub,conversationId)];
+    if(inlineImages.length&&msgs.length)msgs[msgs.length-1].content=multimodalUserContent(message,inlineImages,"openai");
     const result=await complete(env,candidate,msgs,{userId:user.sub,tools:true});
     const saved=await saveAssistant(env,user.sub,conversationId,result);
     await maybeSummarizeConversation(env,user.sub,conversationId);
