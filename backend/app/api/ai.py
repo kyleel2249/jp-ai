@@ -178,7 +178,8 @@ async def _complete(messages: list[dict[str, str]], db: AsyncSession | None = No
             payload = {"model": candidate["model"], "messages": messages, "temperature": 0.4,
                        "max_tokens": settings.ai_max_output_tokens, "stream": False}
         try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(45.0, connect=8.0)) as client:
+            provider_timeout = 180.0 if is_xai else 45.0
+            async with httpx.AsyncClient(timeout=httpx.Timeout(provider_timeout, connect=8.0)) as client:
                 response = await client.post(endpoint, headers=headers, json=payload)
                 response.raise_for_status()
                 data = response.json()
