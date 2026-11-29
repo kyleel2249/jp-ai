@@ -18,8 +18,8 @@ function cors(request: Request, env: Env): Headers {
   const allowed = (env.ALLOWED_ORIGINS ?? "").split(",").map(x=>x.trim()).filter(Boolean);
   if (origin && allowed.includes(origin)) {
     h.set("access-control-allow-origin", origin); h.set("vary","Origin");
-    h.set("access-control-allow-headers","Authorization, Content-Type, X-Request-ID");
-    h.set("access-control-allow-methods","GET, POST, OPTIONS");
+    h.set("access-control-allow-headers","Authorization, Content-Type, X-Request-ID, Idempotency-Key");
+    h.set("access-control-allow-methods","GET, POST, DELETE, OPTIONS");
   }
   return h;
 }
