@@ -189,3 +189,29 @@ def ocr_upload(body:OCRUploadRequest,authorization:str=Header(default="")):
                 output.append(f"[Page {index}]\n"+text[:12000])
             return {"status":"succeeded","pages_processed":len(pages),"text":"\n\n".join(output)[:40000],"engine":"tesseract-ocr"}
     finally: slots.release()
+
+class ExtractAudioUploadRequest(BaseModel):
+    filename:str=Field(min_length=1,max_length=180)
+    mime_type:str=Field(min_length=3,max_length=100)
+    data_base64:str=Field(min_length=16,max_length=12000000)
+    duration_seconds:int=Field(default=120,ge=1,le=120)
+
+@app.post("/v1/extract-audio/upload")
+def extract_audio_upload(body:ExtractAudioUploadRequest,authorization:str=Header(default="")):
+    authorized(authorization)
+    if not slots.acquire(blocking=False): raise HTTPException(429,"renderer_busy")
+    try:
+        import base64
+        try: raw=base64.b64decode(body.data_base64,validate=True)
+        except Exception: raise HTTPException(422,"invalid_base64_media")
+        if not raw or len(raw)>8*1024*1024: raise HTTPException(413,"video_upload_size_limit")
+        if body.mime_type not in ("video/mp4","video/webm","video/quicktime","video/x-matroska"): raise HTTPException(422,"unsupported_video_type")
+        with tempfile.TemporaryDirectory(prefix="jp-video-audio-") as tmp:
+            src=Path(tmp)/"input.media";dst=Path(tmp)/"audio.mp3";src.write_bytes(raw)
+            try: subprocess.run(["ffmpeg","-nostdin","-hide_banner","-loglevel","error","-y","-i",str(src),"-vn","-t",str(body.duration_seconds),"-ac","1","-ar","16000","-b:a","48k","-f","mp3",str(dst)],capture_output=True,timeout=90,check=True)
+            except subprocess.TimeoutExpired: raise HTTPException(504,"audio_extract_timeout")
+            except subprocess.CalledProcessError: raise HTTPException(422,"audio_extract_failed")
+            audio=dst.read_bytes()
+            if not audio or len(audio)>2*1024*1024: raise HTTPException(413,"audio_extract_size_limit")
+            return {"status":"succeeded","audio_base64":base64.b64encode(audio).decode("ascii"),"mime_type":"audio/mpeg","duration_limit_seconds":body.duration_seconds,"size_bytes":len(audio)}
+    finally: slots.release()
