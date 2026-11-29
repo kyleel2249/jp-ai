@@ -8,6 +8,7 @@ import { apiConfigured, listRemoteConversations, getRemoteConversation, createRe
 import { createSyncEngine, pendingCount, type SyncApi } from "./src/sync";
 import TradingScreen from "./src/TradingScreen";
 import MediaStudio from "./MediaStudio";
+import BrowserSession from "./src/BrowserSession";
 import AgentOperations from "./src/AgentOperations";
 import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system/legacy";
@@ -42,6 +43,7 @@ export default function App() {
   const [providersOpen, setProvidersOpen] = useState(false);
   const [tradingOpen, setTradingOpen] = useState(false);
   const [mediaOpen, setMediaOpen] = useState(false);
+  const [browserOpen, setBrowserOpen] = useState(false);
   const [agentOpsOpen, setAgentOpsOpen] = useState(false);
   const [providerPresets, setProviderPresets] = useState<ProviderPreset[]>([]);
   const [providerCredentials, setProviderCredentials] = useState<ProviderCredential[]>([]);
@@ -643,6 +645,7 @@ export default function App() {
             <Pressable style={styles.memoryShortcut} onPress={() => void openMemory()}><Text style={styles.memoryShortcutIcon}>✧</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>Personal memory</Text><Text style={styles.memoryShortcutSub}>Review and manage what Jopearl AI remembers</Text></View><Text style={styles.arrow}>›</Text></Pressable>
           </>}
           {apiConfigured && <Pressable accessibilityRole="button" style={styles.memoryShortcut} onPress={() => setMediaOpen(true)}><Text style={styles.memoryShortcutIcon}>✦</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>Media Studio</Text><Text style={styles.memoryShortcutSub}>Create AI images, product visuals, UGC scripts, narration and storyboards</Text></View><Text style={styles.arrow}>›</Text></Pressable>}
+          {apiConfigured && <Pressable accessibilityRole="button" style={styles.memoryShortcut} onPress={() => setBrowserOpen(true)}><Text style={styles.memoryShortcutIcon}>⌘</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>Interactive Browser</Text><Text style={styles.memoryShortcutSub}>Browse allowlisted websites with screenshots and explicit human approval</Text></View><Text style={styles.arrow}>›</Text></Pressable>}
           <Pressable style={styles.newChat} onPress={createConversation}><Text style={styles.newChatIcon}>＋</Text><View style={styles.flex}><Text style={styles.newChatTitle}>Start a conversation</Text><Text style={styles.newChatSub}>Open a fresh workspace</Text></View><Text style={styles.arrow}>›</Text></Pressable>
           <View style={styles.sectionRow}><Text style={styles.sectionTitle}>Recent conversations</Text><Text style={styles.count}>{total}</Text></View>
           <Pressable accessibilityRole="button" disabled={!apiConfigured || syncState === "syncing"} onPress={() => void runSync()} style={styles.syncRow}><Text style={styles.syncText}>{syncLabel}</Text></Pressable>
@@ -763,6 +766,7 @@ export default function App() {
         </View>
       </Modal>
       <Modal visible={mediaOpen} animationType="slide" onRequestClose={() => setMediaOpen(false)}><MediaStudio getToken={() => user!.getIdToken()} onClose={() => setMediaOpen(false)} /></Modal>
+      <Modal visible={browserOpen} animationType="slide" onRequestClose={() => setBrowserOpen(false)}><BrowserSession getToken={() => user!.getIdToken()} onClose={() => setBrowserOpen(false)} /></Modal>
       <Modal visible={fileLibraryOpen} transparent animationType="slide" onRequestClose={() => setFileLibraryOpen(false)}>
         <View style={styles.modalBackdrop}>
           <View style={[styles.modalCard, styles.memoryModal]}>
