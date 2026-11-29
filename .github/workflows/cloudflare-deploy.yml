@@ -1,0 +1,55 @@
+name: Deploy Jopearl AI Cloudflare Worker
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: jopearl-cloudflare-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      D1_DATABASE_ID: ${{ vars.CLOUDFLARE_D1_DATABASE_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate Cloudflare configuration
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Add CLOUDFLARE_API_TOKEN as a GitHub Actions secret."; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::Add CLOUDFLARE_ACCOUNT_ID as a GitHub Actions variable."; exit 1; }
+          test -n "$D1_DATABASE_ID" || { echo "::error::Add CLOUDFLARE_D1_DATABASE_ID as a GitHub Actions variable."; exit 1; }
+      - name: Install Worker dependencies
+        working-directory: workers
+        run: |
+          npm install --package-lock-only
+          npm ci
+      - name: Bind the provisioned D1 database
+        working-directory: workers
+        env:
+          D1_DATABASE_ID: ${{ vars.CLOUDFLARE_D1_DATABASE_ID }}
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          path = Path("wrangler.toml")
+          content = path.read_text()
+          placeholder = "REPLACE_WITH_CLOUDFLARE_D1_DATABASE_ID"
+          database_id = os.environ["D1_DATABASE_ID"]
+          if placeholder not in content:
+              raise SystemExit("Expected D1 database placeholder was not found.")
+          path.write_text(content.replace(placeholder, database_id))
+          PY
+      - name: Apply all D1 migrations remotely
+        working-directory: workers
+        run: npm run db:remote
+      - name: Deploy Worker with paper execution still locked
+        working-directory: workers
+        run: |
+          grep -q 'PAPER_TRADING_ENABLED = "false"' wrangler.toml
+          npm run deploy

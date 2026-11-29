@@ -4,7 +4,8 @@ compatibility_date = "2026-11-29"
 workers_dev = true
 
 [vars]
-# Set FIREBASE_PROJECT_ID to the Firebase project ID (not the Android package ID).
+# Firebase project ID; distinct from the Android package ID com.jpai.platform.
+FIREBASE_PROJECT_ID = "jopearl-ai"
 # ALLOWED_ORIGINS is a comma-separated list; leave empty for non-browser clients.
 ALLOWED_ORIGINS = ""
 PAPER_TRADING_ENABLED = "false"
