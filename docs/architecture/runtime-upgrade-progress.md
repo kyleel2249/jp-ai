@@ -166,3 +166,12 @@ Interactive computer-use (click/type/screenshots/persistent sessions), MCP OAuth
 - Cloudflare Worker: vars `MEDIA_RENDER_SECONDARY_URL`, `BROWSER_WORKER_URL`; secrets `MEDIA_RENDER_TOKEN`, `BROWSER_WORKER_TOKEN`.
 - Multi-venue FX: secrets `FX_OANDA_API_TOKEN`, `FX_OANDA_ACCOUNT_ID`, `FX_TWELVEDATA_API_KEY`; var `FX_OANDA_ENV=practice` unless a separate reviewed production decision is made.
 - Video generation: secret `REPLICATE_API_TOKEN`, var `REPLICATE_VIDEO_MODEL_VERSION`, and explicit `MEDIA_VIDEO_ENABLED=true` only after cost review.
+
+
+### Mobile integrations added after the previous progress note
+- Android chat now forwards up to four uploaded image IDs to the general AI or JP-Alpha specialist route. The Worker retrieves private R2 images only after checking user ownership, MIME type and size, then sends provider-specific image content to vision-capable models. `AI_VISION_ENABLED` remains off by default.
+- Android Media Studio now exposes Replicate video generation with explicit paid-provider disclosure and manual job-status polling.
+- Android Media Studio can upload a short video to the private file library and request FFmpeg audio extraction plus Whisper transcription. This requires `AI_AUDIO_TRANSCRIPTION_ENABLED=true` and a configured renderer.
+- Scanned PDF and image uploads now attempt OCR during file indexing when text extraction yields no text. OCR failure is non-fatal: the original private file remains stored and the extraction warning is retained.
+- Added an Android Interactive Browser screen for creating sessions, viewing screenshots, navigating, typing into non-sensitive fields, requesting a human handoff, and explicitly approving a click. Credential/payment fields are blocked from automated typing.
+- Media quota display now handles unlimited limits and exposes the bounded video-generation count.
