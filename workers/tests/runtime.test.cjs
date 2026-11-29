@@ -215,3 +215,16 @@ test("MCP approval listing expires stale requests before returning pending actio
  assert.equal(response.status,200);
  assert.ok(statements.some(sql=>sql.includes("status='expired'")&&sql.includes("expires_at<=")));
 });
+
+test("Vectorize retrieval applies per-user metadata filtering and hydrates matched private chunks",async()=>{
+ const chunkId="11111111-1111-4111-8111-111111111111";
+ const database={prepare(sql){return {bind(){return this;},async all(){if(sql.includes("knowledge_chunks_fts"))return {results:[]};if(sql.includes("k.id IN"))return {results:[{chunk_id:chunkId,file_id:"f-1",filename:"notes.md",source:"notes.md",content:"private vector result"}]};return {results:[]};}}}};
+ let queryOptions;
+ const vectorize={query:async(vector,options)=>{queryOptions=options;return {matches:[{id:chunkId,score:.98,metadata:{user_id:"user-a"}}]};},upsert:async()=>({})};
+ const response=await handleRuntimeApi(new Request("https://worker.test/api/v1/runtime/files/semantic-search",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({query:"private notes"})}),{DB:database,AI:{run:async()=>({data:[[1,0,0]]})},VECTORIZE:vectorize},{sub:"user-a"},new Headers());
+ const result=await response.json();
+ assert.equal(response.status,200);
+ assert.equal(result.mode,"vectorize_hybrid_rrf");
+ assert.deepEqual(queryOptions.filter,{user_id:"user-a"});
+ assert.equal(result.results[0].content,"private vector result");
+});
