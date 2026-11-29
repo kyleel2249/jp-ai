@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const {PaperEngine,DEFAULT_CONFIG,validateConfig,makeInstrument,parseCandle,newState,processCandles}=require("../.test-dist/engine.js");
+const {PaperEngine,DEFAULT_CONFIG,validateConfig,makeInstrument,parseCandle,newState,processCandles,sessionOpen}=require("../.test-dist/engine.js");
 const T0=1767607200;
 const free=(symbol="BTCUSDT",asset="perpetual",extra={})=>makeInstrument(symbol,asset,{fee_bps:0,spread_bps:0,slippage_bps:0,funding_bps_8h:0,...extra});
 const bar=(i,o=100,h=o,low=o,c=o,vol=10)=>[T0+i*60,o,h,low,c,vol];
@@ -84,4 +84,39 @@ test("candle batch processor returns deterministic updated state and closed trad
  const cfg=validateConfig(),s=newState(cfg),rows=[bar(0),bar(1),bar(2)];
  const a=processCandles(free(),cfg,60,s,rows,false);assert.equal(a.processed,3);assert.equal(a.state.candles.length,3);
  const b=processCandles(free(),cfg,60,a.state,[rows[2]],false);assert.equal(b.processed,0);
+});
+
+test("time exit and consecutive-loss cooldown match risk policy",()=>{
+ const timed=opened(1,{max_hold_bars:3});
+ for(let i=2;i<=4;i++)timed.step(bar(i,100,100.2,99.8,100),false);
+ assert.equal(timed.closed[0].reason,"time");
+ const losing=opened(1,{max_consecutive_losses:1,cooldown_bars:9,leverage:20});
+ losing.step(bar(2,100,100,98,98),false);
+ assert.equal(losing.state.cooldown,9);
+});
+test("US equity positions flatten at the New York close",()=>{
+ const lastMinute=T0+11*3600-60,inst=free("AAPL","stock"),e=new PaperEngine(inst,validateConfig(),60);
+ e.step([lastMinute-120,100,100,100,100,1],false);
+ e.state.pending={side:1,atr:1,strategies:[],ts:lastMinute-120};
+ e.step([lastMinute,100,100.1,99.9,100,1],false);
+ assert.equal(e.closed[0].reason,"session_close");
+ assert.equal(e.state.pending,null);
+});
+test("market sessions and restored state validation fail closed",()=>{
+ const saturday=T0+5*86400;
+ assert.equal(sessionOpen(makeInstrument("BTCUSDT","crypto"),saturday),true);
+ assert.equal(sessionOpen(makeInstrument("EURUSD","forex"),saturday),false);
+ assert.equal(sessionOpen(makeInstrument("AAPL","stock"),T0),false);
+ const cfg=validateConfig(),state=newState(cfg);state.balance=NaN;
+ assert.throws(()=>new PaperEngine(free(),cfg,60,state),/Invalid persisted engine state/);
+ const corrupt=newState(cfg);corrupt.candles=[[T0,100,99,100,100,1]];
+ assert.throws(()=>new PaperEngine(free(),cfg,60,corrupt),/Candle/);
+});
+test("equity and trade ledger reconcile after a forced flatten",()=>{
+ const e=opened(1,{leverage:5});
+ e.flatten("kill_switch");
+ assert.equal(e.state.position,null);
+ assert.equal(e.closed[0].reason,"kill_switch");
+ const total=e.closed.reduce((sum,t)=>sum+t.net_pnl,0);
+ assert.ok(Math.abs(e.state.balance-DEFAULT_CONFIG.starting_balance-total)<1e-8);
 });
