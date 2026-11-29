@@ -1,12 +1,12 @@
 const MAX_ARCHIVE_ENTRIES=200;
 const MAX_ENTRY_BYTES=8*1024*1024;
 const MAX_TOTAL_BYTES=20*1024*1024;
-const decoder=new TextDecoder("utf-8",{fatal:false});
+const decoder=new TextDecoder("utf-8");
 function xmlText(value:string){return value.replace(/<[^>]+>/g," ").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&#(\d+);/g,(_,n)=>String.fromCodePoint(Number(n))).replace(/&#x([0-9a-f]+);/gi,(_,n)=>String.fromCodePoint(parseInt(n,16))).replace(/\s+/g," ").trim();}
 function textTags(xml:string,tag:string){const out:string[]=[];const re=new RegExp("<"+tag+"(?:\\s[^>]*)?>([\\s\\S]*?)<\\/"+tag+">","gi");let m;while((m=re.exec(xml)))out.push(xmlText(m[1]));return out.filter(Boolean);}
 async function inflateRaw(data:Uint8Array):Promise<Uint8Array>{
  const buffer=data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength) as ArrayBuffer;
- const stream=new Blob([buffer]).stream().pipeThrough(new DecompressionStream("deflate-raw" as CompressionFormat));
+ const stream=new Blob([buffer]).stream().pipeThrough(new DecompressionStream("deflate-raw" as any));
  const result=new Uint8Array(await new Response(stream).arrayBuffer());
  if(result.byteLength>MAX_ENTRY_BYTES)throw new Error("document_uncompressed_limit");
  return result;
