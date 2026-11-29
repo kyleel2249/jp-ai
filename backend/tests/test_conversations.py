@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from app.api.conversations import ConversationCreate, MessageCreate
+from app.api.conversations import ConversationCreate, ConversationUpdate, MessageCreate
 from app.main import app
 from app.security.auth import require_user
 
@@ -53,3 +53,9 @@ def test_conversation_title_is_trimmed_and_blank_titles_are_rejected():
 
 def test_message_payload_defaults_to_user_role():
     assert MessageCreate(content="Hello").role == "user"
+
+
+def test_conversation_update_trims_title_and_rejects_blank():
+    assert ConversationUpdate(title="  Updated title  ").title == "Updated title"
+    with pytest.raises(ValidationError):
+        ConversationUpdate(title="   ")
