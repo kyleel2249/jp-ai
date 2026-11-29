@@ -9,7 +9,7 @@ from sqlalchemy import desc, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.ai import _complete
+from app.api.ai import _complete, _window
 from app.api.conversations import _ensure_profile, _owned_conversation
 from app.core.config import get_settings
 from app.db.models import AgentExecution, Message
@@ -99,6 +99,9 @@ async def get_execution(execution_id: UUID, user: CurrentUser, db: Database) -> 
 @router.post("/dispatch")
 async def dispatch(payload: AgentDispatch, user: CurrentUser, db: Database) -> dict:
     settings = get_settings()
+    if not _window.allow(user["uid"], settings.ai_requests_per_minute):
+        raise HTTPException(status_code=429, detail="AI request limit reached",
+                            headers={"Retry-After": "60"})
     agent = AGENTS[payload.agent]
     await _ensure_profile(db, user)
     if payload.conversation_id is not None:
