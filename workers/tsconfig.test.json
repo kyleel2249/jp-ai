@@ -20,6 +20,7 @@
     "src/ai.ts",
     "src/runtime.ts",
     "src/workflow-api.ts",
-    "src/fx.ts"
+    "src/fx.ts",
+    "src/workflow-evaluator.ts"
   ]
 }
