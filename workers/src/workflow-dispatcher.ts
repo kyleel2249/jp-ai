@@ -18,8 +18,10 @@ async function runAgentStep(env:Env,user:string,task:string,input:any){
 export async function dispatchQueuedWorkflows(env:Env,limit=1){
  const summary={claimed:0,completed:0,failed:0,skipped:0};
  if(env.AI_ENABLED!=="true")return {...summary,reason:"ai_disabled"};
+ const now=stamp();
+ await env.DB.prepare("UPDATE workflow_steps SET status='pending',available_at=?,lease_until=NULL,lease_owner=NULL,updated_at=? WHERE status='running' AND ((lease_until IS NOT NULL AND lease_until<=?) OR (lease_until IS NULL AND updated_at<=?))").bind(now,now,now,new Date(Date.now()-180000).toISOString()).run();
  for(let n=0;n<Math.max(1,Math.min(2,limit));n++){
-  const run=await env.DB.prepare("SELECT id,user_id,input_json FROM workflow_runs WHERE status IN ('queued','running','compensating') ORDER BY created_at ASC LIMIT 1").first<any>();
+  const run=await env.DB.prepare("SELECT r.id,r.user_id,r.input_json,r.status FROM workflow_runs r WHERE r.status='compensating' OR (r.status IN ('queued','running') AND EXISTS (SELECT 1 FROM workflow_steps s WHERE s.workflow_id=r.id AND s.status='pending' AND (s.available_at IS NULL OR s.available_at<=?) AND s.attempt_count<s.max_attempts)) ORDER BY r.created_at ASC LIMIT 1").bind(stamp()).first<any>();
   if(!run)break;
   if(run.status==="compensating"){
    const next=await callWorkflow(env,run.user_id,run.id,"advance");
