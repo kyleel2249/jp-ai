@@ -61,7 +61,8 @@ async function loadSandboxFiles(env:Env,user:string,fileIds:unknown){
   const fileId=String(rawId||"");if(!/^[0-9a-f-]{36}$/i.test(fileId))throw Error("invalid_sandbox_file_id");
   const row=await env.DB.prepare("SELECT id,filename,mime_type,size_bytes FROM file_assets WHERE id=? AND user_id=?").bind(fileId,user).first<any>();
   if(!row)throw Error("sandbox_file_not_found");
-  const chunks=await env.DB.prepare("SELECT content FROM knowledge_chunks WHERE user_id=? AND file_id=? ORDER BY chunk_index ASC LIMIT 40").bind(user,fileId).all<any>();
+  const chunks=await env.DB.prepare("SELECT content FROM knowledge_chunks WHERE user_id=? AND file_id=? ORDER BY chunk_index ASC LIMIT 101").bind(user,fileId).all<any>();
+  if((chunks.results||[]).length>100)throw Error("sandbox_file_chunk_limit");
   const content=(chunks.results||[]).map((x:any)=>String(x.content||"")).join("\n");
   if(!content)throw Error("sandbox_file_not_indexed");
   const bytes=new TextEncoder().encode(content).length;if(bytes>262144||total+bytes>524288)throw Error("sandbox_file_size_limit");
