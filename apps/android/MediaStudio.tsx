@@ -1,3 +1,4 @@
+// Device-side media picker, authenticated download and share controls.
 import React,{useEffect,useState} from "react";
 import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system/legacy";

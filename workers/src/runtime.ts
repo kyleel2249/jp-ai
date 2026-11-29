@@ -1,3 +1,4 @@
+// Keyless public-web, MCP, private-file and safe-tool runtime for JP-Alpha.
 type User={sub:string};
 type Env={DB:D1Database;AI?:{run(model:string,input:Record<string,unknown>):Promise<any>};MEDIA_BUCKET?:R2Bucket;AI_CREDENTIAL_ENCRYPTION_KEY?:string};
 const json=(x:unknown,s:number,h:Headers)=>new Response(JSON.stringify(x),{status:s,headers:{"content-type":"application/json",...Object.fromEntries(h)}});
