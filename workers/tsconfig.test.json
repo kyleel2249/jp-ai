@@ -19,6 +19,7 @@
     "src/conversation-api.ts",
     "src/ai.ts",
     "src/runtime.ts",
-    "src/workflow-api.ts"
+    "src/workflow-api.ts",
+    "src/fx.ts"
   ]
 }
