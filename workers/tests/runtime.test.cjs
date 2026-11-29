@@ -14,9 +14,10 @@ test("semantic file search ranks private chunks by embedding similarity",async()
  const response=await handleRuntimeApi(new Request("https://worker.test/api/v1/runtime/files/semantic-search",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({query:"order flow imbalance"})}),env,{sub:"u"},new Headers());
  const result=await response.json();
  assert.equal(response.status,200);
- assert.equal(result.mode,"semantic_bounded_scan");
- assert.equal(result.results[0].id,"c1");
- assert.ok(result.results[0].similarity>0.99);
+ assert.equal(result.mode,"hybrid_lexical_vector_rrf");
+ assert.equal(result.lexical_matches,1);
+ assert.equal(result.results[0].chunk_id,"c1");
+ assert.ok(result.results[0].semantic_similarity>0.99);
 });
 test("semantic file search safely falls back to lexical retrieval without Workers AI",async()=>{
  const database={prepare(sql){return {bind(){return this;},async all(){return {results:[]};}}}};
