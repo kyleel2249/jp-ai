@@ -90,6 +90,8 @@ export async function handlePaperApi(request:Request,env:Env,user:User,headers:H
     const old=await db.prepare("SELECT request_hash,response_json FROM paper_idempotency WHERE user_id=? AND idempotency_key=?").bind(uid,key).first<any>();
     if(old){if(old.request_hash!==requestHash)return response(409,{detail:"Idempotency key was already used for a different request"},headers);return response(200,parse(old.response_json),headers);}
    }
+   const count=await db.prepare("SELECT COUNT(*) AS count FROM paper_bots WHERE user_id=?").bind(uid).first<any>();
+   if((count?.count??0)>=20)return response(409,{detail:"Maximum of 20 paper bots per user reached"},headers);
    const state=newState(cfg),now=Math.floor(Date.now()/1000),row={id,user_id:uid,name:body.name.trim(),symbol:inst.symbol,asset_class:inst.asset_class,interval:body.interval??"1m",status:"stopped",config_json:JSON.stringify(cfg),costs_json:JSON.stringify(body.cost_overrides??{}),state_json:JSON.stringify(state),revision:0,last_error:null,last_checked_at:null,created_at:now};
    const result=view(row,state,cfg);
    const stmts:any[]=[{sql:"INSERT INTO paper_bots (id,user_id,name,symbol,asset_class,interval,status,config_json,costs_json,state_json,revision,last_error,last_checked_at,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
