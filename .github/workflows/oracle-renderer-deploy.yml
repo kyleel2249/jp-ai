@@ -1,0 +1,58 @@
+name: Deploy Jopearl renderer to Oracle Cloud VM
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate OCI deployment secrets
+        env:
+          OCI_HOST: ${{ secrets.OCI_HOST }}
+          OCI_USER: ${{ secrets.OCI_USER }}
+          OCI_SSH_PRIVATE_KEY: ${{ secrets.OCI_SSH_PRIVATE_KEY }}
+          OCI_RENDERER_ENV: ${{ secrets.OCI_RENDERER_ENV }}
+          OCI_GHCR_TOKEN: ${{ secrets.OCI_GHCR_TOKEN }}
+        run: |
+          test -n "$OCI_HOST" && test -n "$OCI_USER" && test -n "$OCI_SSH_PRIVATE_KEY" && test -n "$OCI_RENDERER_ENV" && test -n "$OCI_GHCR_TOKEN" || { echo "::error::Configure OCI_HOST, OCI_USER, OCI_SSH_PRIVATE_KEY, OCI_RENDERER_ENV and OCI_GHCR_TOKEN."; exit 1; }
+      - name: Configure SSH
+        env:
+          OCI_SSH_PRIVATE_KEY: ${{ secrets.OCI_SSH_PRIVATE_KEY }}
+          OCI_HOST: ${{ secrets.OCI_HOST }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$OCI_SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "$OCI_HOST" >> ~/.ssh/known_hosts
+      - name: Copy deployment files
+        env:
+          OCI_HOST: ${{ secrets.OCI_HOST }}
+          OCI_USER: ${{ secrets.OCI_USER }}
+        run: |
+          ssh "$OCI_USER@$OCI_HOST" 'sudo mkdir -p /opt/jopearl-media-renderer/infra/oracle && sudo chown -R "$USER":"$USER" /opt/jopearl-media-renderer'
+          scp infra/oracle/docker-compose.yml infra/oracle/Caddyfile "$OCI_USER@$OCI_HOST:/opt/jopearl-media-renderer/infra/oracle/"
+      - name: Configure secrets and deploy
+        env:
+          OCI_HOST: ${{ secrets.OCI_HOST }}
+          OCI_USER: ${{ secrets.OCI_USER }}
+          OCI_RENDERER_ENV: ${{ secrets.OCI_RENDERER_ENV }}
+          OCI_GHCR_TOKEN: ${{ secrets.OCI_GHCR_TOKEN }}
+          GHCR_USER: ${{ github.repository_owner }}
+        run: |
+          printf '%s' "$OCI_RENDERER_ENV" | ssh "$OCI_USER@$OCI_HOST" 'sudo install -m 600 /dev/stdin /opt/jopearl-media-renderer/infra/oracle/.env'
+          printf '%s' "$OCI_GHCR_TOKEN" | ssh "$OCI_USER@$OCI_HOST" 'docker login ghcr.io -u "$1" --password-stdin' sh "$GHCR_USER"
+          ssh "$OCI_USER@$OCI_HOST" 'cd /opt/jopearl-media-renderer/infra/oracle && docker compose pull && docker compose up -d && docker compose ps'
+      - name: Verify renderer HTTPS health
+        env:
+          RENDERER_DOMAIN: ${{ secrets.RENDERER_DOMAIN }}
+        run: |
+          test -n "$RENDERER_DOMAIN" || { echo "::error::Configure RENDERER_DOMAIN."; exit 1; }
+          for i in $(seq 1 12); do
+            if curl --fail --silent --show-error "https://$RENDERER_DOMAIN/health"; then exit 0; fi
+            sleep 10
+          done
+          echo "::error::OCI renderer HTTPS health check failed."
+          exit 1
