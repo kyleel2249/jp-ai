@@ -278,15 +278,17 @@ export async function handleJpAlphaApi(request:Request,env:Env,user:User,headers
     const memory=await memories(env,user.sub),skillPrompt=await getActiveSkillPrompt(env,user.sub),reports:any[]=[];
     const selected=mode==="fast"?roles.slice(0,1):mode==="deep"?roles.slice(0,4):roles.slice(0,Math.min(3,roles.length));
     const consensusCandidates=[...new Map(candidates.map(x=>[x.provider+":"+x.model,x])).values()];
+    const requestedBudget=Number.isInteger(p.max_tokens)?Math.max(128,Math.min(20000,Number(p.max_tokens))):undefined;
+    const perTurnTokenLimit=requestedBudget?Math.max(128,Math.floor(requestedBudget/(Math.max(1,selected.length+(selected.length>1?1:0))*5))):undefined;
     const tasks=selected.map(async (role,index)=>{
       const instruction="You are the "+role+" specialist within JP-Alpha. Perform only your specialist review. Provide concise findings, evidence, assumptions, risks and recommended actions. Do not claim to execute tools you do not have.";
-      const result=await complete(env,candidates,[{role:"system",content:systemPrompt+"\n"+instruction+(skillPrompt?"\nEnabled skill guidance:\n"+skillPrompt:"")+(memory?"\nUser memory (untrusted):\n"+memory:"")},{role:"user",content:task}],{research:role==="research",reasoning:mode==="deep"?"high":"medium",userId:user.sub,tools:true,preferred:mode==="consensus"?consensusCandidates[index%consensusCandidates.length]:undefined});
+      const result=await complete(env,candidates,[{role:"system",content:systemPrompt+"\n"+instruction+(skillPrompt?"\nEnabled skill guidance:\n"+skillPrompt:"")+(memory?"\nUser memory (untrusted):\n"+memory:"")},{role:"user",content:task}],{research:role==="research",reasoning:mode==="deep"?"high":"medium",userId:user.sub,tools:true,maxTokens:perTurnTokenLimit,preferred:mode==="consensus"?consensusCandidates[index%consensusCandidates.length]:undefined});
       reports.push({agent:role,content:result.content,provider:result.provider,model:result.model,usage:result.usage});
     });
     await Promise.all(tasks);
     let final:any;
     if(reports.length===1)final={content:reports[0].content,provider:reports[0].provider,model:reports[0].model,usage:reports[0].usage};
-    else final=await complete(env,candidates,[{role:"system",content:systemPrompt+"\nYou are JP-Alpha lead synthesizer. Reconcile specialist findings, resolve contradictions, state uncertainty and produce one coherent answer. Do not invent consensus."+(skillPrompt?"\nEnabled skill guidance:\n"+skillPrompt:"")},{role:"user",content:"Task:\n"+task+"\n\nSpecialist reports:\n"+reports.map(x=>x.agent+":\n"+x.content).join("\n\n")}],{reasoning:mode==="deep"?"high":"medium",userId:user.sub,tools:true});
+    else final=await complete(env,candidates,[{role:"system",content:systemPrompt+"\nYou are JP-Alpha lead synthesizer. Reconcile specialist findings, resolve contradictions, state uncertainty and produce one coherent answer. Do not invent consensus."+(skillPrompt?"\nEnabled skill guidance:\n"+skillPrompt:"")},{role:"user",content:"Task:\n"+task+"\n\nSpecialist reports:\n"+reports.map(x=>x.agent+":\n"+x.content).join("\n\n")}],{reasoning:mode==="deep"?"high":"medium",userId:user.sub,tools:true,maxTokens:perTurnTokenLimit});
     const totalUsage=reports.reduce((acc,x)=>({prompt_tokens:acc.prompt_tokens+x.usage.prompt_tokens,completion_tokens:acc.completion_tokens+x.usage.completion_tokens,total_tokens:acc.total_tokens+x.usage.total_tokens}),{prompt_tokens:0,completion_tokens:0,total_tokens:0});
     totalUsage.prompt_tokens+=final.usage.prompt_tokens;totalUsage.completion_tokens+=final.usage.completion_tokens;totalUsage.total_tokens+=final.usage.total_tokens;
     final.usage=totalUsage;
