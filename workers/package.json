@@ -4,13 +4,13 @@
   "version": "0.1.0",
   "scripts": {
     "dev": "wrangler dev",
-    "typecheck": "tsc --noEmit",
+    "generate-types": "wrangler types",
+    "typecheck": "npm run generate-types && tsc --noEmit",
     "deploy": "wrangler deploy",
     "db:local": "wrangler d1 migrations apply jopearl-ai --local",
     "db:remote": "wrangler d1 migrations apply jopearl-ai --remote"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "5.20261128.1",
     "typescript": "^5.9.3",
     "wrangler": "^4.50.0"
   }

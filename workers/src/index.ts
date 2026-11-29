@@ -25,6 +25,11 @@ function b64url(input: string): Uint8Array {
   const raw = atob(s + "=".repeat((4-s.length%4)%4));
   return Uint8Array.from(raw,c=>c.charCodeAt(0));
 }
+function asArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return copy.buffer;
+}
 let jwksCache: { expires: number; keys: JsonWebKey[] } | undefined;
 async function firebaseClaims(token: string, project: string): Promise<Claims> {
   const parts=token.split(".");
@@ -40,7 +45,9 @@ async function firebaseClaims(token: string, project: string): Promise<Claims> {
   const jwk=jwksCache.keys.find(k=>(k as JsonWebKey & {kid?:string}).kid===header.kid);
   if(!jwk) { jwksCache=undefined; throw new Error("invalid_token"); }
   const key=await crypto.subtle.importKey("jwk",jwk,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
-  const valid=await crypto.subtle.verify("RSASSA-PKCS1-v1_5",key,b64url(parts[2]),new TextEncoder().encode(parts[0]+"."+parts[1]));
+  const signature=asArrayBuffer(b64url(parts[2]));
+  const signedData=asArrayBuffer(new TextEncoder().encode(parts[0]+"."+parts[1]));
+  const valid=await crypto.subtle.verify("RSASSA-PKCS1-v1_5",key,signature,signedData);
   if(!valid) throw new Error("invalid_token");
   const c=JSON.parse(new TextDecoder().decode(b64url(parts[1]))) as Claims;
   const now=Math.floor(Date.now()/1000);
@@ -86,7 +93,11 @@ export default {
   try {
     const claims=await authenticate(request,env);
     if(!claims) return json({detail:"Bearer token required"},401,headers);
-    if(await limited(env,claims.sub)) return json({detail:"Too many requests"},429,{...Object.fromEntries(headers), "retry-after":"60"});
+    if(await limited(env,claims.sub)) {
+      const retryHeaders = new Headers(headers);
+      retryHeaders.set("retry-after","60");
+      return json({detail:"Too many requests"},429,retryHeaders);
+    }
     if(url.pathname==="/api/v1/auth/me" && request.method==="GET")
       return json({uid:claims.sub,email:claims.email??null,email_verified:claims.email_verified??false},200,headers);
     if(url.pathname==="/api/v1/trading/events" && request.method==="POST") {
