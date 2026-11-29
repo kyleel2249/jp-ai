@@ -9,7 +9,11 @@ export async function fetchClosedCandles(asset:AssetClass,symbol:string,interval
  const host=asset==="perpetual"?"https://fapi.binance.com/fapi/v1/klines":"https://api.binance.com/api/v3/klines";
  const query=new URLSearchParams({symbol,interval,limit:String(limit)});
  if(startTime!==undefined)query.set("startTime",String(Math.trunc(startTime)));
- const request=async(url:string)=>fetch(url,{headers:{Accept:"application/json","Cache-Control":"no-cache"}});
+ const request=async(url:string)=>{
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
+  try{return await fetch(url,{headers:{Accept:"application/json","Cache-Control":"no-cache"},signal:controller.signal});}
+  finally{clearTimeout(timer);}
+ };
  let response:Response;
  try{response=await request(host+"?"+query.toString());}
  catch(e){
