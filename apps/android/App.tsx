@@ -17,6 +17,7 @@ export default function App() {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [conversations, setConversations] = useState<LocalConversation[]>([]);
@@ -149,7 +150,7 @@ export default function App() {
             <Text style={styles.label}>EMAIL ADDRESS</Text>
             <TextInput value={email} onChangeText={setEmail} placeholder="you@example.com" placeholderTextColor="#727895" autoCapitalize="none" keyboardType="email-address" autoComplete="email" style={styles.field} />
             <Text style={styles.label}>PASSWORD</Text>
-            <TextInput value={password} onChangeText={setPassword} placeholder="At least 6 characters" placeholderTextColor="#727895" secureTextEntry autoCapitalize="none" style={styles.field} />
+            <View style={styles.passwordRow}><TextInput value={password} onChangeText={setPassword} placeholder="At least 6 characters" placeholderTextColor="#727895" secureTextEntry={!showPassword} autoCapitalize="none" autoCorrect={false} textContentType="password" autoComplete="password" style={styles.passwordInput} /><Pressable accessibilityRole="button" accessibilityLabel={showPassword ? "Hide password" : "Show password"} onPress={() => setShowPassword(value => !value)} hitSlop={10} style={styles.passwordToggle}><Text style={styles.passwordToggleText}>{showPassword ? "HIDE" : "SHOW"}</Text></Pressable></View>
             {!!error && <Text style={styles.error}>{error}</Text>}
             <Pressable disabled={busy || !email.trim() || password.length < 6} onPress={submitAuth} style={({ pressed }) => [styles.primary, (busy || !email.trim() || password.length < 6) && styles.disabled, pressed && styles.pressed]}>
               {busy ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.primaryText}>{mode === "login" ? "Sign in" : "Create account"}</Text>}
@@ -248,7 +249,7 @@ const styles = StyleSheet.create({
   brandName:{fontSize:34,fontWeight:"800",color:"#F5F6FF",letterSpacing:-1},accent:{color:"#9B8CFF"},brandTag:{color:"#858BAA",fontSize:9,fontWeight:"800",letterSpacing:3,marginTop:7},
   heading:{fontSize:27,fontWeight:"800",color:"#F5F6FF",textAlign:"center"},subheading:{fontSize:14,color:"#9CA3C2",textAlign:"center",marginTop:8,marginBottom:24},
   panel:{backgroundColor:"#15192D",borderRadius:22,borderWidth:1,borderColor:"#282E4D",padding:20},label:{color:"#9BA2C4",fontSize:10,fontWeight:"800",letterSpacing:1.4,marginBottom:9,marginTop:8},
-  field:{height:52,borderRadius:13,backgroundColor:"#0D1122",borderWidth:1,borderColor:"#303655",paddingHorizontal:15,color:"#F6F7FF",fontSize:15,marginBottom:14},
+  field:{height:52,borderRadius:13,backgroundColor:"#0D1122",borderWidth:1,borderColor:"#303655",paddingHorizontal:15,color:"#F6F7FF",fontSize:15,marginBottom:14},passwordRow:{height:52,borderRadius:13,backgroundColor:"#0D1122",borderWidth:1,borderColor:"#303655",flexDirection:"row",alignItems:"center",paddingLeft:15,paddingRight:13,marginBottom:14},passwordInput:{flex:1,height:50,color:"#F6F7FF",fontSize:15,paddingVertical:0},passwordToggle:{minWidth:48,minHeight:44,alignItems:"center",justifyContent:"center",marginLeft:8},passwordToggleText:{color:"#AFA4FF",fontSize:11,fontWeight:"800",letterSpacing:0.8},
   primary:{height:52,borderRadius:14,backgroundColor:"#705BEE",alignItems:"center",justifyContent:"center",marginTop:8},primaryText:{color:"#FFFFFF",fontWeight:"800",fontSize:15},disabled:{opacity:.4},pressed:{opacity:.8},
   switch:{alignItems:"center",paddingTop:20},switchText:{color:"#B7AEFF",fontSize:13,fontWeight:"600"},forgot:{textAlign:"center",color:"#9CA3C2",fontSize:12,marginTop:18},
   error:{color:"#FF8EAA",fontSize:12,lineHeight:18,marginBottom:8},footnote:{textAlign:"center",color:"#646B8A",fontSize:11,marginTop:22},
