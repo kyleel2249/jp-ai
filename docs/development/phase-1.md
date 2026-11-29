@@ -42,7 +42,7 @@
 - Never attach Google Cloud billing or provision Cloud Run, Cloud SQL, Memorystore, Secret Manager, Artifact Registry or paid storage.
 - Do not apply Terraform. Its executable resource definitions have been removed; CI prevents their reintroduction.
 - A free hosting/database service may be added only after official provider terms prove no card requirement, no paid overages or automatic upgrade, explicit retention, safe quota exhaustion and export/backup options.
-- Until compliant hosting exists, do not configure an invented API URL or claim remote conversation persistence is live.
+- Cloudflare Workers Free with D1/KV is selected for the conversation and paper-trading edge API. Configure the Android API URL only after the latest deployment reports `/health` and `/ready` as successful; AI inference remains a separate Phase 2 service.
 - GitHub Actions workflows must not create paid cloud resources or enable billing.
 
 ## Local development

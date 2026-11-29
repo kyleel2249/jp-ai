@@ -42,6 +42,12 @@ All routes under `/api/v1` require a valid Firebase ID token in `Authorization: 
 | Method | Route | Purpose |
 |---|---|---|
 | GET | `/api/v1/auth/me` | Verified Firebase identity |
+| GET | `/api/v1/conversations` | List owned conversations with cursor pagination |
+| POST | `/api/v1/conversations` | Create an owned conversation (idempotent) |
+| GET | `/api/v1/conversations/:id` | Retrieve an owned conversation and messages |
+| POST | `/api/v1/conversations/:id/messages` | Append a user message (idempotent; clients cannot write assistant messages) |
+| PATCH | `/api/v1/conversations/:id` | Rename an owned conversation |
+| DELETE | `/api/v1/conversations/:id` | Delete an owned conversation and cascade messages |
 | GET | `/api/v1/trading/options` | Supported markets, strategies and safety-gate status |
 | GET | `/api/v1/trading/bots` | List the signed-in user's bots |
 | POST | `/api/v1/trading/bots` | Create a stopped paper bot |

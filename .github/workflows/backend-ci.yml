@@ -2,7 +2,7 @@ name: Backend CI
 on:
   push:
     branches: [main]
-    paths: ["backend/**", ".github/workflows/backend-ci.yml", ".env.example", "infrastructure/docker-compose.yml"]
+    paths: ["backend/**", ".github/workflows/backend-ci.yml", ".env.example", "infrastructure/docker-compose.yml", "docs/development/phase-1.md"]
   pull_request:
     paths: ["backend/**", ".github/workflows/backend-ci.yml", ".env.example", "infrastructure/docker-compose.yml"]
   workflow_dispatch:
