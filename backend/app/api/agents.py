@@ -1,0 +1,100 @@
+"""Controlled specialist-agent registry and execution endpoint."""
+from typing import Annotated, Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.ai import _complete
+from app.core.config import get_settings
+from app.db.models import AgentExecution
+from app.db.session import get_db_session
+from app.security.auth import require_user
+
+router = APIRouter(prefix="/agents", tags=["agents"])
+Database = Annotated[AsyncSession, Depends(get_db_session)]
+CurrentUser = Annotated[dict, Depends(require_user)]
+
+AGENTS = {
+    "general": {
+        "name": "Jopearl General",
+        "description": "Handles everyday questions and multi-domain requests.",
+        "instruction": "Answer clearly, accurately and helpfully. Ask for missing critical context.",
+    },
+    "research": {
+        "name": "Research Analyst",
+        "description": "Structures research questions, compares evidence and states uncertainty.",
+        "instruction": "Act as a careful research analyst. Separate verified facts, inference and uncertainty. Never invent citations or claim to have browsed.",
+    },
+    "writing": {
+        "name": "Writing Specialist",
+        "description": "Drafts, edits and improves professional and creative writing.",
+        "instruction": "Act as an expert editor and writing partner. Match the requested audience, tone and format.",
+    },
+    "coding": {
+        "name": "Engineering Specialist",
+        "description": "Explains code, designs systems and helps debug software.",
+        "instruction": "Act as a senior software engineer. Explain assumptions, identify risks, and provide testable solutions. Never claim code was executed unless it was.",
+    },
+    "analysis": {
+        "name": "Data and Reasoning Analyst",
+        "description": "Breaks down complex problems and evaluates options.",
+        "instruction": "Act as a rigorous analyst. Show the decision criteria, assumptions and trade-offs. Do not expose private chain-of-thought; provide concise conclusions and useful rationale.",
+    },
+    "planning": {
+        "name": "Planning Strategist",
+        "description": "Turns goals into milestones, dependencies and measurable plans.",
+        "instruction": "Act as a practical strategist. Produce sequenced milestones, dependencies, risks and measurable acceptance criteria.",
+    },
+}
+
+
+class AgentDispatch(BaseModel):
+    agent: Literal["general", "research", "writing", "coding", "analysis", "planning"] = "general"
+    task: str = Field(min_length=1, max_length=20_000)
+    conversation_id: UUID | None = None
+
+
+@router.get("")
+async def list_agents(_: CurrentUser) -> dict:
+    return {"agents": [
+        {"id": key, "name": value["name"], "description": value["description"]}
+        for key, value in AGENTS.items()
+    ]}
+
+
+@router.post("/dispatch")
+async def dispatch(payload: AgentDispatch, user: CurrentUser, db: Database) -> dict:
+    settings = get_settings()
+    agent = AGENTS[payload.agent]
+    execution = AgentExecution(
+        user_id=user["uid"],
+        conversation_id=payload.conversation_id,
+        agent_name=payload.agent,
+        status="running",
+        input_json={"task": payload.task},
+    )
+    db.add(execution)
+    await db.flush()
+    try:
+        content, model_name, usage = await _complete([
+            {"role": "system", "content": settings.ai_system_prompt + "\n\n" + agent["instruction"]},
+            {"role": "user", "content": payload.task},
+        ])
+        execution.status = "succeeded"
+        execution.result_json = {"content": content, "model": model_name, "usage": usage}
+        await db.commit()
+        await db.refresh(execution)
+        return {"id": str(execution.id), "agent": payload.agent, "status": execution.status,
+                "content": content, "model": model_name, "usage": usage}
+    except HTTPException as exc:
+        execution.status = "failed"
+        execution.error_code = str((exc.detail or {}).get("code", "AI_EXECUTION_FAILED"))[:80] if isinstance(exc.detail, dict) else "AI_EXECUTION_FAILED"
+        await db.commit()
+        raise
+    except Exception:
+        execution.status = "failed"
+        execution.error_code = "AI_EXECUTION_FAILED"
+        await db.commit()
+        raise HTTPException(status_code=502, detail="Agent execution failed") from None
