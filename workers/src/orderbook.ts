@@ -8,7 +8,7 @@ export type OrderFlowSnapshot = {
   volume_delta: { buy_initiated: number; sell_initiated: number; delta: number; delta_pct: number };
   absorption: { side: "buy"|"sell"|null; strength: number; explanation: string };
   rejection: { side: "bullish"|"bearish"|null; detected: boolean; explanation: string };
-  trend: { intervals: Record<string,"bullish"|"bearish"|"neutral">; aligned: "bullish"|"bearish"|"mixed"|"neutral" };
+  trend: { intervals: Record<string,"bullish"|"bearish"|"neutral">; aligned: "bullish"|"bearish"|"mixed"|"neutral" };\n  regime: { state: "trending_bullish"|"trending_bearish"|"range"|"high_volatility"|"compression"|"transition"|"insufficient_data"; efficiency_ratio: number; volatility_ratio: number; atr_pct: number; explanation: string };
   signal: { side: "long"|"short"|"none"; confidence: number; qualified: boolean; reasons: string[] };
   risk: { engine_required: true; risk_per_trade_pct: number; max_daily_loss_pct: number; max_drawdown_pct: number; execution: "disabled"; note: string };
 };
@@ -19,6 +19,22 @@ async function getJson(url:string):Promise<any>{
   catch { throw new Error("market_unavailable"); }
   if(!r.ok) throw new Error("market_unavailable");
   return r.json();
+}
+export function classifyMarketRegime(rows:CandleRow[]) {
+  const valid=rows.filter(r=>Array.isArray(r)&&r.length>=6).slice(-60);
+  if(valid.length<40)return {state:"insufficient_data" as const,efficiency_ratio:0,volatility_ratio:0,atr_pct:0,explanation:"At least 40 closed candles are required for regime classification."};
+  const closes=valid.map(r=>num(r[4])),ranges=valid.map(r=>num(r[2])-num(r[3]));
+  const changes=closes.slice(1).map((x,i)=>Math.abs(x-closes[i]));
+  const efficiency=changes.reduce((a,b)=>a+b,0)>0?Math.abs(closes.at(-1)!-closes[0])/changes.reduce((a,b)=>a+b,0):0;
+  const recent=ranges.slice(-10),baseline=ranges.slice(-40,-10).sort((a,b)=>a-b);
+  const recentAtr=recent.reduce((a,b)=>a+b,0)/recent.length;
+  const baselineAtr=baseline[Math.floor(baseline.length/2)]||recentAtr;
+  const volatilityRatio=baselineAtr>0?recentAtr/baselineAtr:1;
+  const atrPct=closes.at(-1)!>0?recentAtr/closes.at(-1)!*100:0;
+  const direction=closes.at(-1)!>closes[0]?"bullish":closes.at(-1)!<closes[0]?"bearish":"flat";
+  const state=volatilityRatio>=1.8?"high_volatility" as const:volatilityRatio<=.55?"compression" as const:efficiency>=.55&&direction==="bullish"?"trending_bullish" as const:efficiency>=.55&&direction==="bearish"?"trending_bearish" as const:efficiency<=.25?"range" as const:"transition" as const;
+  const explanation=state==="high_volatility"?"Recent average candle range is at least 1.8 times its baseline.":state==="compression"?"Recent average candle range is below 55% of its baseline.":state==="trending_bullish"?"Directional efficiency and net price movement indicate an upward trend.":state==="trending_bearish"?"Directional efficiency and net price movement indicate a downward trend.":state==="range"?"Price movement is comparatively mean-reverting with low directional efficiency.":"Market structure is transitional; no strong regime dominates.";
+  return {state,efficiency_ratio:Number(efficiency.toFixed(4)),volatility_ratio:Number(volatilityRatio.toFixed(4)),atr_pct:Number(atrPct.toFixed(4)),explanation};
 }
 function trend(rows:CandleRow[]):"bullish"|"bearish"|"neutral"{
   const c=rows.map(r=>num(r[4])); if(c.length<30)return "neutral";
@@ -58,7 +74,7 @@ export function analyzeOrderFlow(symbol:string, depth:any, trades:any[], candles
   return {symbol,observed_at:Math.floor(Date.now()/1000),source:"Binance USD-M futures public depth, aggregate trades and klines",spread_bps:Number(spreadBps.toFixed(2)),
     imbalance:{bid_notional:Number(bidN.toFixed(4)),ask_notional:Number(askN.toFixed(4)),ratio:Number(ratio.toFixed(4)),score:Number(score.toFixed(4))},
     liquidity_walls:walls.slice(0,10),volume_delta:{buy_initiated:Number(buy.toFixed(6)),sell_initiated:Number(sell.toFixed(6)),delta:Number(delta.toFixed(6)),delta_pct:Number(deltaPct.toFixed(2))},
-    absorption,rejection,trend:{intervals,aligned},signal:{side:long?"long":short?"short":"none",confidence,qualified:long||short,reasons},
+    absorption,rejection,trend:{intervals,aligned},regime:classifyMarketRegime(candles["15m"]??candles["5m"]??candles["1m"]??[]),signal:{side:long?"long":short?"short":"none",confidence,qualified:long||short,reasons},
     risk:{engine_required:true,risk_per_trade_pct:.5,max_daily_loss_pct:2,max_drawdown_pct:8,execution:"disabled",note:"Advisory signal only. Any future paper entry must pass the existing deterministic PaperEngine sizing, cost, stop, daily-loss and drawdown checks. No live orders are supported."}};
 }
 export function validateTradeFreshness(trades:any[],now=Date.now()):number{
