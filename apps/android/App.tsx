@@ -151,7 +151,7 @@ export default function App() {
           throw new Error("Your message is saved on this device, but could not reach the AI service.");
         }
         const token = await user.getIdToken();
-        const answer = await generateAssistantResponse(token, latest.remoteId, content);
+        const answer = await generateAssistantResponse(token, latest.remoteId, content, messageId);
         update(items => items.map(item => item.id !== conversationId ? item : ({
           ...item,
           updatedAt: answer.created_at,
