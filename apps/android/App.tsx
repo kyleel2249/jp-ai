@@ -27,7 +27,7 @@ export default function App() {
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [generating, setGenerating] = useState(false);
-  const [selectedAgent, setSelectedAgent] = useState<SpecialistAgent>("general");
+  const [selectedAgent, setSelectedAgent] = useState<SpecialistAgent>("jp_alpha");
   const [memoryOpen, setMemoryOpen] = useState(false);
   const [providersOpen, setProvidersOpen] = useState(false);
   const [providerPresets, setProviderPresets] = useState<ProviderPreset[]>([]);
@@ -422,13 +422,13 @@ export default function App() {
           <ScrollView ref={scrollRef} contentContainerStyle={styles.messages} onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}>
             {!active?.messages.length ? <View style={styles.empty}><Text style={styles.emptyIcon}>✧</Text><Text style={styles.emptyTitle}>Start with a thought</Text><Text style={styles.muted}>Your conversation will be saved as you go.</Text></View> :
               active.messages.map(m => <View key={m.id} style={[styles.message, m.role !== "user" && styles.reply]}><Text style={styles.messageRole}>{m.role === "user" ? "YOU" : m.role.toUpperCase()}</Text><Text selectable style={styles.messageText}>{m.content}</Text>{apiConfigured && (m.pending || m.rejected) && <Text style={styles.messageStatus}>{m.rejected ? "Not accepted by server · saved here" : "Waiting to sync"}</Text>}</View>)}
-            {generating && <View style={styles.notice}><Text style={styles.noticeTitle}>Jopearl AI is thinking…</Text><Text style={styles.noticeText}>Your message has been securely sent to the configured AI service.</Text></View>}
+            {generating && <View style={styles.notice}><Text style={styles.noticeTitle}>JP-Alpha is coordinating specialist intelligence…</Text><Text style={styles.noticeText}>JP-Alpha is routing your task across available model engines and specialist agents.</Text></View>}
           </ScrollView>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.agentBar}>
-            {(["general", "research", "writing", "coding", "analysis", "planning", "orchestrator", "software_delivery", "frontend_experience"] as SpecialistAgent[]).map(agent =>
+            {(["jp_alpha", "general", "research", "writing", "coding", "analysis", "planning", "orchestrator", "software_delivery", "frontend_experience"] as SpecialistAgent[]).map(agent =>
               <Pressable key={agent} accessibilityRole="button" accessibilityState={{ selected: selectedAgent === agent }}
                 onPress={() => setSelectedAgent(agent)} style={[styles.agentChip, selectedAgent === agent && styles.agentChipActive]}>
-                <Text style={[styles.agentChipText, selectedAgent === agent && styles.agentChipTextActive]}>{agent.replace(/_/g, " ").toUpperCase()}</Text>
+                <Text style={[styles.agentChipText, selectedAgent === agent && styles.agentChipTextActive]}>{agent === "jp_alpha" ? "JP-ALPHA · UNIFIED MODEL" : agent.replace(/_/g, " ").toUpperCase()}</Text>
               </Pressable>
             )}
           </ScrollView>
