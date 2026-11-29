@@ -98,6 +98,7 @@ const RUNTIME_TOOLS=[
  {type:"function",function:{name:"current_time",description:"Return the current UTC time",parameters:{type:"object",properties:{}}}},
  {type:"function",function:{name:"file_search",description:"Search the current user's private indexed file attachments",parameters:{type:"object",properties:{query:{type:"string"}},required:["query"]}}},
  {type:"function",function:{name:"semantic_search",description:"Find semantically relevant passages in the current user's private indexed files using stored embeddings and a bounded similarity scan",parameters:{type:"object",properties:{query:{type:"string"}},required:["query"]}}},
+ {type:"function",function:{name:"file_export",description:"Create a user-requested downloadable artifact in the authenticated user private file library. Only TXT, Markdown, CSV and JSON are allowed; never export secrets or private credentials.",parameters:{type:"object",properties:{filename:{type:"string"},content:{type:"string"},mime_type:{type:"string",enum:["text/plain","text/markdown","text/csv","application/json"]}},required:["filename","content"]}}},
  {type:"function",function:{name:"memory_search",description:"Search the current user's saved memories",parameters:{type:"object",properties:{query:{type:"string"}},required:["query"]}}}
 ];
 async function complete(env:Env,candidates:Candidate[],messages:{role:string;content:string}[],options:{research?:boolean;reasoning?:string;maxTokens?:number;preferred?:Candidate;userId?:string;tools?:boolean}={}) {
