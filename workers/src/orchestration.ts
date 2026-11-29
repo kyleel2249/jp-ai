@@ -62,6 +62,13 @@ export async function handleOrchestrationApi(request: Request, env: Env, user: U
         : await env.DB.prepare("SELECT * FROM agent_jobs WHERE user_id=? ORDER BY created_at DESC LIMIT ?").bind(user.sub, limit).all<any>();
       return json({ items: (result.results || []).map(publicJob) }, 200, headers);
     }
+    if (request.method === "GET" && path === "traces") {
+      const url=new URL(request.url),limit=Math.max(1,Math.min(100,Number(url.searchParams.get("limit")||30))),jobId=String(url.searchParams.get("job_id")||"").slice(0,36);
+      const rows=jobId
+        ? await env.DB.prepare("SELECT id,job_id,trace_id,span_id,parent_span_id,agent_name,operation,status,started_at,ended_at,duration_ms,input_tokens,output_tokens,estimated_cost_usd,error_code,attributes_json FROM agent_traces WHERE user_id=? AND job_id=? ORDER BY started_at DESC LIMIT ?").bind(user.sub,jobId,limit).all<any>()
+        : await env.DB.prepare("SELECT id,job_id,trace_id,span_id,parent_span_id,agent_name,operation,status,started_at,ended_at,duration_ms,input_tokens,output_tokens,estimated_cost_usd,error_code,attributes_json FROM agent_traces WHERE user_id=? ORDER BY started_at DESC LIMIT ?").bind(user.sub,limit).all<any>();
+      return json({items:(rows.results||[]).map(x=>({...x,attributes:JSON.parse(x.attributes_json||"{}"),attributes_json:undefined}))},200,headers);
+    }
     if (request.method === "GET" && path === "observability/summary") {
       const days = Math.max(1, Math.min(30, Number(new URL(request.url).searchParams.get("days") || 7)));
       const since = new Date(Date.now() - days * 86400000).toISOString();
