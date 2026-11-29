@@ -1,11 +1,11 @@
 const baseUrl = (process.env.EXPO_PUBLIC_API_BASE_URL || "").replace(/\/+$/, "");
 async function request<T>(token: string, path: string, init: RequestInit = {}): Promise<T | null> {
   if (!baseUrl) return null;
-  const response = await fetch(\`\${baseUrl}/api/v1\${path}\`, {
+  const response = await fetch(`${baseUrl}/api/v1${path}`, {
     ...init,
-    headers: { Authorization: \`Bearer \${token}\`, "Content-Type": "application/json", ...init.headers },
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...init.headers },
   });
-  if (!response.ok) throw new Error(\`API request failed (\${response.status})\`);
+  if (!response.ok) throw new Error(`API request failed (${response.status})`);
   if (response.status === 204) return null;
   return response.json() as Promise<T>;
 }
@@ -18,11 +18,11 @@ export async function createRemoteConversation(token: string, title: string) {
 }
 export async function appendRemoteMessage(token: string, conversationId: string, content: string) {
   if (conversationId.startsWith("local-")) return null;
-  return request(token, \`/conversations/\${encodeURIComponent(conversationId)}/messages\`, {
+  return request(token, `/conversations/${encodeURIComponent(conversationId)}/messages`, {
     method:"POST", body:JSON.stringify({role:"user",content}),
   });
 }
 export async function deleteRemoteConversation(tokenPromise: Promise<string>, conversationId: string) {
   if (!baseUrl || conversationId.startsWith("local-")) return null;
-  return request(await tokenPromise, \`/conversations/\${encodeURIComponent(conversationId)}\`, { method:"DELETE" });
+  return request(await tokenPromise, `/conversations/${encodeURIComponent(conversationId)}`, { method:"DELETE" });
 }
