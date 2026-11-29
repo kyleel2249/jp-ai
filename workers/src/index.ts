@@ -95,7 +95,7 @@ export default {
     catch { return json({status:"not_ready",database:"unavailable"},503,headers); }
   }
   if(!url.pathname.startsWith("/api/v1/")) return json({detail:"Not found"},404,headers);
-  if(request.method!=="GET" && request.method!=="POST") return json({detail:"Method not allowed"},405,headers);
+  if(request.method!=="GET" && request.method!=="POST" && request.method!=="DELETE") return json({detail:"Method not allowed"},405,headers);
   const requestId=request.headers.get("X-Request-ID")?.slice(0,80)??crypto.randomUUID();
   try {
     const claims=await authenticate(request,env);
@@ -105,7 +105,7 @@ export default {
       retryHeaders.set("retry-after","60");
       return json({detail:"Too many requests"},429,retryHeaders);
     }
-    if(url.pathname.startsWith("/api/v1/trading/") || url.pathname==="/api/v1/trading") {
+    if((url.pathname.startsWith("/api/v1/trading/") || url.pathname==="/api/v1/trading") && url.pathname!=="/api/v1/trading/events") {
       return await handlePaperApi(request, env, claims, headers);
     }
     if(url.pathname==="/api/v1/auth/me" && request.method==="GET")
