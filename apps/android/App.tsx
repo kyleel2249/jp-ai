@@ -4,7 +4,7 @@ import {
   SafeAreaView, ScrollView, Share, StatusBar, StyleSheet, AppState, Text, TextInput, View, Modal,
 } from "react-native";
 import { onAuthStateChanged, signIn, signUp, resetPassword, logOut, firebaseConfigured, sessionIsSaved, type SessionUser } from "./src/auth";
-import { apiConfigured, listRemoteConversations, getRemoteConversation, createRemoteConversation, appendRemoteMessage, deleteRemoteConversation, renameRemoteConversation, generateAssistantResponse, dispatchAgent, listMemories, createMemory, updateMemory, deleteMemory, listProviderPresets, listProviderCredentials, addProviderCredential, deleteProviderCredential, type SpecialistAgent, type MemoryKind, type UserMemory, type ProviderId, type ProviderPreset, type ProviderCredential } from "./src/api";
+import { apiConfigured, listRemoteConversations, getRemoteConversation, createRemoteConversation, appendRemoteMessage, deleteRemoteConversation, renameRemoteConversation, generateAssistantResponse, dispatchAgent, listMemories, createMemory, updateMemory, deleteMemory, listProviderPresets, listProviderCredentials, addProviderCredential, updateProviderCredential, deleteProviderCredential, type SpecialistAgent, type MemoryKind, type UserMemory, type ProviderId, type ProviderPreset, type ProviderCredential } from "./src/api";
 import { createSyncEngine, pendingCount, type SyncApi } from "./src/sync";
 import { loadConversations, saveConversations, type LocalConversation, type LocalMessage } from "./src/storage";
 
@@ -259,6 +259,16 @@ export default function App() {
     } finally { setProviderLoading(false); }
   };
 
+  const changeProviderKey = async (item: ProviderCredential, changes: { enabled?: boolean; make_default?: boolean }) => {
+    if (!user || providerLoading) return;
+    setProviderLoading(true);
+    try {
+      const updated = await updateProviderCredential(await user.getIdToken(), item.id, changes);
+      setProviderCredentials(previous => previous.map(existing => ({ ...existing, ...(changes.make_default ? { is_default: false } : {}), ...(existing.id === updated.id ? updated : {}) })));
+    } catch { setProviderError("Could not update this provider key. Please retry."); }
+    finally { setProviderLoading(false); }
+  };
+
   const removeProviderKey = async (id: string) => {
     if (!user || providerLoading) return;
     setProviderLoading(true);
@@ -416,7 +426,7 @@ export default function App() {
             {(["general", "research", "writing", "coding", "analysis", "planning", "orchestrator", "software_delivery", "frontend_experience"] as SpecialistAgent[]).map(agent =>
               <Pressable key={agent} accessibilityRole="button" accessibilityState={{ selected: selectedAgent === agent }}
                 onPress={() => setSelectedAgent(agent)} style={[styles.agentChip, selectedAgent === agent && styles.agentChipActive]}>
-                <Text style={[styles.agentChipText, selectedAgent === agent && styles.agentChipTextActive]}>{agent.toUpperCase()}</Text>
+                <Text style={[styles.agentChipText, selectedAgent === agent && styles.agentChipTextActive]}>{agent.replace(/_/g, " ").toUpperCase()}</Text>
               </Pressable>
             )}
           </ScrollView>
@@ -447,7 +457,11 @@ export default function App() {
               {providerCredentials.map(item => <View key={item.id} style={styles.memoryCard}>
                 <View style={styles.memoryHeader}><Text style={styles.memoryKind}>{item.provider_name.toUpperCase()}</Text><Pressable onPress={() => void removeProviderKey(item.id)}><Text style={styles.memoryDelete}>DELETE</Text></Pressable></View>
                 <Text style={styles.memoryContent}>{item.label} · {item.model}{item.is_default ? " · DEFAULT" : ""}</Text>
-                <Text style={styles.muted}>{item.masked_key}</Text>
+                <Text style={styles.muted}>{item.enabled ? "Enabled" : "Disabled"} · {item.masked_key}</Text>
+                <View style={styles.memoryActions}>
+                  <Pressable onPress={() => void changeProviderKey(item, { enabled: !item.enabled })}><Text style={styles.memoryEdit}>{item.enabled ? "DISABLE" : "ENABLE"}</Text></Pressable>
+                  {!item.is_default && <Pressable onPress={() => void changeProviderKey(item, { make_default: true })}><Text style={styles.memoryEdit}>MAKE DEFAULT</Text></Pressable>}
+                </View>
               </View>)}
               {!providerLoading && providerCredentials.length === 0 && <Text style={styles.muted}>No provider keys saved yet.</Text>}
             </ScrollView>
