@@ -41,7 +41,7 @@ async function generatePlan(env:Env,prompt:string,format:string){
  const fallback=makePlan(prompt,format);
  if(!env.AI)return fallback;
  try{
-  const out=await env.AI.run("@cf/meta/llama-3.1-8b-instruct",{messages:[
+  const out=await env.AI.run("@cf/meta/llama-3.1-8b-instruct-fast",{messages:[
    {role:"system",content:"You are a UGC creative director. Produce a truthful short-form vertical video plan. Never invent product specifications, clinical results, guarantees, customer testimonials or first-person experiences. Return ONLY valid JSON with keys title,script,scenes. scenes must be exactly four objects with scene,seconds,role,visual,voiceover,caption."},
    {role:"user",content:"Create a "+format+" UGC video concept for this product or brief: "+prompt+". Use a strong hook, practical demonstration, benefits only when supported by the brief, and a clear call to action. Target 20-30 seconds. Output JSON only."}
   ],max_tokens:1200});

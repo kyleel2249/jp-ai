@@ -1,7 +1,7 @@
 # JP-Alpha keyless runtime upgrade
 
 ## Keyless inference
-The Worker now prefers the Cloudflare Workers AI binding using the documented Hermes function-calling model. This requires no external model-vendor API key. The deployment workflow enables the Workers AI path by default. External provider keys remain optional and the encrypted credential vault remains optional unless the user chooses to add provider credentials.
+The Worker now prefers Cloudflare Workers AI using `@cf/zai-org/glm-4.7-flash` for OpenAI-compatible multi-turn function calling. Automatic conversation summaries and UGC script generation use `@cf/meta/llama-3.1-8b-instruct-fast`. This requires no external model-vendor API key. The deployment workflow enables the Workers AI path by default. External provider keys remain optional and the encrypted credential vault remains optional unless the user chooses to add provider credentials.
 
 Workers AI is a Cloudflare service, not unlimited free compute. Free allocation, model availability, Cloudflare plan quotas, model pricing and account spending limits still apply.
 

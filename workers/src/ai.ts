@@ -67,7 +67,7 @@ async function userCandidates(env:Env,userId:string):Promise<Candidate[]> {
   for(const row of rows.results??[]) try{candidates.push({id:row.id,provider:row.provider,key:await decryptKey(env,row.encrypted_key),model:row.model,base_url:row.base_url})}catch{/* Skip corrupt records without leaking key material. */}
   const secrets:Record<string,string|undefined>={openai:env.OPENAI_API_KEY,groq:env.GROQ_API_KEY,gemini:env.GEMINI_API_KEY,xai:env.XAI_API_KEY,anthropic:env.ANTHROPIC_API_KEY,deepseek:env.DEEPSEEK_API_KEY,mistral:env.MISTRAL_API_KEY,openrouter:env.OPENROUTER_API_KEY};
   for(const [provider,key] of Object.entries(secrets)) if(key&&PROVIDERS[provider]) candidates.push({provider,key,model:provider===env.AI_DEFAULT_PROVIDER&&env.AI_DEFAULT_MODEL?env.AI_DEFAULT_MODEL:PROVIDERS[provider].model,base_url:PROVIDERS[provider].base_url});
-  if(env.AI&&env.AI_ENABLED==="true") candidates.unshift({provider:"cloudflare",key:"",model:"@hf/nousresearch/hermes-2-pro-mistral-7b",base_url:"cloudflare://workers-ai"});
+  if(env.AI&&env.AI_ENABLED==="true") candidates.unshift({provider:"cloudflare",key:"",model:"@cf/zai-org/glm-4.7-flash",base_url:"cloudflare://workers-ai"});
   return candidates;
 }
 function normalizeUsage(usage:any) {
@@ -92,12 +92,12 @@ async function allowAiRequest(env:Env,userId:string,limit=5):Promise<boolean>{
   return (row?.hits??limit+1)<=limit;
 }
 const RUNTIME_TOOLS=[
- {name:"web_search",description:"Search public web pages for current information",parameters:{type:"object",properties:{query:{type:"string"}},required:["query"]}},
- {name:"web_fetch",description:"Fetch and extract text from a public HTTPS webpage",parameters:{type:"object",properties:{url:{type:"string"}},required:["url"]}},
- {name:"calculator",description:"Evaluate a bounded arithmetic expression",parameters:{type:"object",properties:{expression:{type:"string"}},required:["expression"]}},
- {name:"current_time",description:"Return the current UTC time",parameters:{type:"object",properties:{}}},
- {name:"file_search",description:"Search the current user's private indexed file attachments",parameters:{type:"object",properties:{query:{type:"string"}},required:["query"]}},
- {name:"memory_search",description:"Search the current user's saved memories",parameters:{type:"object",properties:{query:{type:"string"}},required:["query"]}}
+ {type:"function",function:{name:"web_search",description:"Search public web pages for current information",parameters:{type:"object",properties:{query:{type:"string"}},required:["query"]}}},
+ {type:"function",function:{name:"web_fetch",description:"Fetch and extract text from a public HTTPS webpage",parameters:{type:"object",properties:{url:{type:"string"}},required:["url"]}}},
+ {type:"function",function:{name:"calculator",description:"Evaluate a bounded arithmetic expression",parameters:{type:"object",properties:{expression:{type:"string"}},required:["expression"]}}},
+ {type:"function",function:{name:"current_time",description:"Return the current UTC time",parameters:{type:"object",properties:{}}}},
+ {type:"function",function:{name:"file_search",description:"Search the current user's private indexed file attachments",parameters:{type:"object",properties:{query:{type:"string"}},required:["query"]}}},
+ {type:"function",function:{name:"memory_search",description:"Search the current user's saved memories",parameters:{type:"object",properties:{query:{type:"string"}},required:["query"]}}}
 ];
 async function complete(env:Env,candidates:Candidate[],messages:{role:string;content:string}[],options:{research?:boolean;reasoning?:string;maxTokens?:number;preferred?:Candidate;userId?:string;tools?:boolean}={}) {
  if(env.AI_ENABLED!=="true")throw Object.assign(new Error("AI_DISABLED"),{status:503});
@@ -109,22 +109,23 @@ async function complete(env:Env,candidates:Candidate[],messages:{role:string;con
    try{
     const working:any[]=messages.map(m=>({...m}));let usage={prompt_tokens:0,completion_tokens:0,total_tokens:0};
     for(let turn=0;turn<5;turn++){
-     const data=await env.AI.run(c.model,{messages:working,max_tokens:outputLimit,...(options.tools?{tools:RUNTIME_TOOLS}: {})});
-     const calls=Array.isArray(data?.tool_calls)?data.tool_calls:[];
+     const data=await env.AI.run(c.model,{messages:working,max_completion_tokens:outputLimit,stream:false,...(options.tools?{tools:RUNTIME_TOOLS,tool_choice:"auto"}:{})});
+     const choice=data?.choices?.[0],message=choice?.message??{},calls=Array.isArray(message.tool_calls)?message.tool_calls:Array.isArray(data?.tool_calls)?data.tool_calls:[];
      const input=Number(data?.usage?.prompt_tokens)||0,output=Number(data?.usage?.completion_tokens)||0;
      usage.prompt_tokens+=input;usage.completion_tokens+=output;usage.total_tokens+=input+output;
      if(calls.length&&options.tools&&options.userId){
-      working.push({role:"assistant",content:String(data?.response||"")});
+      working.push({role:"assistant",content:message.content??"",tool_calls:calls.slice(0,4)});
       for(const call of calls.slice(0,4)){
-       const name=String(call?.name||call?.function?.name||"");
-       let args=call?.arguments??call?.function?.arguments??{};
+       const fn=call?.function??call,name=String(fn?.name||"");
+       let args=fn?.arguments??call?.arguments??{};
        if(typeof args==="string"){try{args=JSON.parse(args)}catch{args={}}}
-       try{const result=await executeRuntimeTool(env,options.userId,name,args);working.push({role:"tool",name,content:JSON.stringify(result).slice(0,12000)})}
-       catch(error){working.push({role:"tool",name,content:JSON.stringify({error:error instanceof Error?error.message:"Tool failed"})})}
+       const callId=String(call?.id||"call_"+turn+"_"+working.length);
+       try{const result=await executeRuntimeTool(env,options.userId,name,args);working.push({role:"tool",tool_call_id:callId,name,content:JSON.stringify(result).slice(0,12000)})}
+       catch(error){working.push({role:"tool",tool_call_id:callId,name,content:JSON.stringify({error:error instanceof Error?error.message:"Tool failed"})})}
       }
       continue;
      }
-     const content=String(data?.response??data?.output_text??"").trim();
+     const content=String(message.content??data?.response??data?.output_text??"").trim();
      if(content)return {content,provider:"cloudflare",model:c.model,usage,citations:[]};
      last=502;break;
     }
