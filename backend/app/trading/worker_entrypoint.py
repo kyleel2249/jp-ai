@@ -5,6 +5,7 @@ It waits for the API's Alembic migration to finish before polling durable bot ro
 """
 import asyncio
 import logging
+import signal
 
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -40,7 +41,11 @@ async def main() -> None:
     try:
         await wait_for_schema()
         logger.info("Trading worker ready; poll interval=%ss", settings.trading_poll_seconds)
-        await run_worker(settings.trading_poll_seconds)
+        stop_event = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        loop.add_signal_handler(signal.SIGTERM, stop_event.set)
+        loop.add_signal_handler(signal.SIGINT, stop_event.set)
+        await run_worker(settings.trading_poll_seconds, stop_event)
     finally:
         await close_database()
 
