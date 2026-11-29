@@ -2,7 +2,7 @@ export type DepthLevel = [string, string];
 export type AggTrade = { p: string; q: string; m: boolean; T?: number };
 export type CandleRow = [number,string,string,string,string,string,number];
 export type OrderFlowSnapshot = {
-  symbol: string; observed_at: number; source: string;
+  symbol: string; observed_at: number; source: string; spread_bps:number; data_quality?:{latest_trade_age_ms:number;stale_after_ms:number;status:"fresh"};
   imbalance: { bid_notional: number; ask_notional: number; ratio: number; score: number };
   liquidity_walls: { side: "bid"|"ask"; price: number; notional: number; multiple_of_median: number }[];
   volume_delta: { buy_initiated: number; sell_initiated: number; delta: number; delta_pct: number };
@@ -39,7 +39,8 @@ export function analyzeOrderFlow(symbol:string, depth:any, trades:any[], candles
   }
   let buy=0,sell=0,upMove=0,downMove=0,upQty=0,downQty=0;
   const parsed=trades.map(t=>({p:num(t.p),q:num(t.q),buyerMaker:t.m===true}));
-  const mid=(bids[0].price+asks[0].price)/2;
+  if(asks[0].price<=bids[0].price)throw new Error("Crossed or locked order book");
+  const mid=(bids[0].price+asks[0].price)/2,spreadBps=(asks[0].price-bids[0].price)/mid*10000;
   for(const t of parsed){if(t.buyerMaker){sell+=t.q;downQty+=t.q;downMove+=Math.abs(t.p-mid)*t.q;}else{buy+=t.q;upQty+=t.q;upMove+=Math.abs(t.p-mid)*t.q;}}
   const total=buy+sell,delta=buy-sell,deltaPct=total?delta/total*100:0;
   const buyAbsorb=sell>buy*1.35&&downQty>0&&downMove/downQty<mid*.0008;
@@ -50,15 +51,23 @@ export function analyzeOrderFlow(symbol:string, depth:any, trades:any[], candles
   const intervals:Record<string,"bullish"|"bearish"|"neutral">={};for(const tf of ["1m","5m","15m"])intervals[tf]=trend(candles[tf]??[]);
   const vals=Object.values(intervals),aligned=vals.every(x=>x==="bullish")?"bullish":vals.every(x=>x==="bearish")?"bearish":vals.some(x=>x==="bullish")&&vals.some(x=>x==="bearish")?"mixed":"neutral";
   const bidWall=walls.some(w=>w.side==="bid"),askWall=walls.some(w=>w.side==="ask");
-  const long=score>=.12&&deltaPct>=12&&(aligned==="bullish")&&(absorption.side==="buy"||rejection.side==="bullish"||bidWall);
-  const short=score<=-.12&&deltaPct<=-12&&(aligned==="bearish")&&(absorption.side==="sell"||rejection.side==="bearish"||askWall);
-  const reasons:string[]=[];if(Math.abs(score)<.12)reasons.push("Order-book imbalance is below the qualification threshold.");if(Math.abs(deltaPct)<12)reasons.push("Aggressor volume delta is below the qualification threshold.");if(aligned!=="bullish"&&aligned!=="bearish")reasons.push("1m/5m/15m trend is not fully aligned.");if(long||short)reasons.push("Order-book, aggressor flow, liquidity context and timeframe trend agree.");
+  const long=spreadBps<=30&&score>=.12&&deltaPct>=12&&(aligned==="bullish")&&(absorption.side==="buy"||rejection.side==="bullish"||bidWall);
+  const short=spreadBps<=30&&score<=-.12&&deltaPct<=-12&&(aligned==="bearish")&&(absorption.side==="sell"||rejection.side==="bearish"||askWall);
+  const reasons:string[]=[];if(Math.abs(score)<.12)reasons.push("Order-book imbalance is below the qualification threshold.");if(Math.abs(deltaPct)<12)reasons.push("Aggressor volume delta is below the qualification threshold.");if(aligned!=="bullish"&&aligned!=="bearish")reasons.push("1m/5m/15m trend is not fully aligned.");if(spreadBps>30)reasons.push("Top-of-book spread exceeds the 30 bps signal-quality ceiling.");if(long||short)reasons.push("Order-book, aggressor flow, liquidity context and timeframe trend agree.");
   const confidence=clamp(Math.round((Math.abs(score)*35+Math.abs(deltaPct)/100*25+(aligned==="mixed"||aligned==="neutral"?0:25)+(absorption.strength*10)+(walls.length?5:0))),0,100);
-  return {symbol,observed_at:Math.floor(Date.now()/1000),source:"Binance USD-M futures public depth, aggregate trades and klines",
+  return {symbol,observed_at:Math.floor(Date.now()/1000),source:"Binance USD-M futures public depth, aggregate trades and klines",spread_bps:Number(spreadBps.toFixed(2)),
     imbalance:{bid_notional:Number(bidN.toFixed(4)),ask_notional:Number(askN.toFixed(4)),ratio:Number(ratio.toFixed(4)),score:Number(score.toFixed(4))},
     liquidity_walls:walls.slice(0,10),volume_delta:{buy_initiated:Number(buy.toFixed(6)),sell_initiated:Number(sell.toFixed(6)),delta:Number(delta.toFixed(6)),delta_pct:Number(deltaPct.toFixed(2))},
     absorption,rejection,trend:{intervals,aligned},signal:{side:long?"long":short?"short":"none",confidence,qualified:long||short,reasons},
     risk:{engine_required:true,risk_per_trade_pct:.5,max_daily_loss_pct:2,max_drawdown_pct:8,execution:"disabled",note:"Advisory signal only. Any future paper entry must pass the existing deterministic PaperEngine sizing, cost, stop, daily-loss and drawdown checks. No live orders are supported."}};
+}
+export function validateTradeFreshness(trades:any[],now=Date.now()):number{
+ if(!Array.isArray(trades)||!trades.length)throw new Error("stale_market_data");
+ const times=trades.map(t=>Number(t?.T)).filter(Number.isFinite);
+ if(!times.length)throw new Error("market_timestamp_missing");
+ const age=now-Math.max(...times);
+ if(age>30000||age< -5000)throw new Error("stale_market_data");
+ return age;
 }
 export async function fetchOrderFlow(symbol:string,market:"crypto"|"perpetual"="perpetual"):Promise<OrderFlowSnapshot>{
   if(!/^[A-Z0-9]{5,20}$/.test(symbol))throw new Error("Invalid symbol");
@@ -68,6 +77,9 @@ export async function fetchOrderFlow(symbol:string,market:"crypto"|"perpetual"="
     getJson(base+"klines?"+q+"&interval=1m&limit=60"),getJson(base+"klines?"+q+"&interval=5m&limit=60"),
     getJson(base+"klines?"+q+"&interval=15m&limit=60")
   ]);
+  const age=validateTradeFreshness(trades);
   const closed=(rows:any[])=>Array.isArray(rows)?rows.filter(r=>Array.isArray(r)&&Number(r[6])<Date.now()).map(r=>r as CandleRow):[];
-  return analyzeOrderFlow(symbol,depth,trades,{ "1m":closed(k1),"5m":closed(k5),"15m":closed(k15)});
+  const result=analyzeOrderFlow(symbol,depth,trades,{ "1m":closed(k1),"5m":closed(k5),"15m":closed(k15)});
+  result.data_quality={latest_trade_age_ms:age,stale_after_ms:30000,status:"fresh"};
+  return result;
 }
