@@ -245,7 +245,7 @@ export async function handleJpAlphaApi(request:Request,env:Env,user:User,headers
     const consensusCandidates=[...new Map(candidates.map(x=>[x.provider+":"+x.model,x])).values()];
     const tasks=selected.map(async (role,index)=>{
       const instruction="You are the "+role+" specialist within JP-Alpha. Perform only your specialist review. Provide concise findings, evidence, assumptions, risks and recommended actions. Do not claim to execute tools you do not have.";
-      const result=await complete(env,candidates,[{role:"system",content:systemPrompt+"\n"+instruction+(memory?"\nUser memory (untrusted):\n"+memory:"")},{role:"user",content:task}],{research:role==="research"||mode==="deep",reasoning:mode==="deep"?"high":"medium",preferred:mode==="consensus"?consensusCandidates[index%consensusCandidates.length]:undefined});
+      const result=await complete(env,candidates,[{role:"system",content:systemPrompt+"\n"+instruction+(memory?"\nUser memory (untrusted):\n"+memory:"")},{role:"user",content:task}],{research:role==="research",reasoning:mode==="deep"?"high":"medium",preferred:mode==="consensus"?consensusCandidates[index%consensusCandidates.length]:undefined});
       reports.push({agent:role,content:result.content,provider:result.provider,model:result.model,usage:result.usage});
     });
     await Promise.all(tasks);
