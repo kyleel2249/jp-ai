@@ -46,7 +46,7 @@ The Android app now includes registration, sign-in, password reset and persisten
 4. Save the provider settings.
 5. Keep **Phone** authentication disabled; it uses SMS and is outside the $0 plan.
 
-The app uses Firebase Authentication's supported Identity Toolkit and Secure Token REST endpoints. It persists the refresh token in React Native AsyncStorage, refreshes short-lived ID tokens, and sends ID tokens to the backend as Bearer tokens. This avoids bundling unused Firestore and gRPC packages. The Android APK workflow extracts the public Firebase client settings from the GitHub Actions JSON secret at build time and embeds them into the app bundle. No API key or JSON file is committed.
+The app uses Firebase Authentication's supported Identity Toolkit and Secure Token REST endpoints. It stores the refresh-token session using Expo SecureStore (Android Keystore encryption), refreshes short-lived ID tokens, and sends ID tokens to the backend as Bearer tokens. Conversation content is cached separately in AsyncStorage for offline access. This avoids bundling unused Firestore and gRPC packages. The Android APK workflow extracts the public Firebase client settings from the GitHub Actions JSON secret at build time and embeds them into the app bundle. No API key or JSON file is committed.
 
 The app sends Firebase ID tokens as Bearer tokens when `EXPO_PUBLIC_API_BASE_URL` is configured. No hosted API/database has been provisioned under the $0 policy, so remote conversation synchronisation remains inactive until a compliant host is selected. Local conversation storage is available in the meantime.
 
