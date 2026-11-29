@@ -8,7 +8,8 @@
     "typecheck": "tsc --noEmit",
     "export:android": "expo export --platform android",
     "prebuild:android": "expo prebuild --platform android",
-    "verify:android": "npm run typecheck && npx expo install --check"
+    "verify:android": "npm run typecheck && npx expo install --check",
+    "verify:phase1": "npm run typecheck && npx expo install --check && npx expo export --platform android"
   },
   "dependencies": {
     "expo": "~58.1.0",
