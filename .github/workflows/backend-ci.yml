@@ -48,6 +48,10 @@ jobs:
       - run: ruff check backend
       - name: Apply database migrations
         run: alembic -c backend/alembic.ini upgrade head
+      - name: Verify upgrade from the previous schema
+        run: |
+          alembic -c backend/alembic.ini downgrade 0002_provider_credentials
+          alembic -c backend/alembic.ini upgrade head
       - name: Verify database migration state
         run: alembic -c backend/alembic.ini current
       - run: pytest backend/tests

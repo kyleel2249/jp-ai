@@ -17,6 +17,10 @@ class Settings(BaseSettings):
     rate_limit_per_minute: int = 300
     write_rate_limit_per_minute: int = 60
     max_body_bytes: int = 1_500_000
+    # Paper trading only. The worker polls market data for running bots.
+    trading_worker_enabled: bool = False
+    trading_poll_seconds: int = Field(default=15, ge=5, le=300)
+    trading_max_bots_per_user: int = Field(default=10, ge=1, le=50)
     # AI remains disabled by default. Provider credentials must never enter the Android build.
     ai_enabled: bool = False
     ai_provider: str = "groq"

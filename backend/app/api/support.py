@@ -27,9 +27,10 @@ async def limited_writer(user: Annotated[dict, Depends(require_user)]) -> dict:
     return user
 
 
-def audit(db: AsyncSession, request: Request, user_id: str, action: str, resource_id: str) -> None:
+def audit(db: AsyncSession, request: Request, user_id: str, action: str, resource_id: str,
+          resource_type: str = "conversation") -> None:
     """Add an audit record to the current transaction. Message content is never recorded."""
-    db.add(AuditEvent(user_id=user_id, action=action, resource_type="conversation",
+    db.add(AuditEvent(user_id=user_id, action=action, resource_type=resource_type,
                       resource_id=resource_id,
                       request_id=getattr(request.state, "request_id", None)))
 

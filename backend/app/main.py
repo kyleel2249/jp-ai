@@ -1,3 +1,5 @@
+import asyncio
+import contextlib
 import logging
 import time
 from contextlib import asynccontextmanager
@@ -13,6 +15,7 @@ from app.core.config import get_settings
 from app.core.http import clean_request_id
 from app.core.ratelimit import SlidingWindowLimiter
 from app.db.session import close_database, database_is_ready
+from app.trading.worker import run_worker
 
 settings = get_settings()
 logging.basicConfig(level=settings.log_level.upper())
@@ -22,8 +25,17 @@ client_limiter = SlidingWindowLimiter()
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    yield
-    await close_database()
+    worker = None
+    if settings.trading_worker_enabled and settings.database_url:
+        worker = asyncio.create_task(run_worker(settings.trading_poll_seconds))
+    try:
+        yield
+    finally:
+        if worker:
+            worker.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await worker
+        await close_database()
 
 
 app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)

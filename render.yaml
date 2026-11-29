@@ -22,6 +22,8 @@ services:
         value: https://api.groq.com/openai/v1
       - key: AI_MODEL
         value: openai/gpt-oss-20b
+      - key: TRADING_WORKER_ENABLED
+        value: "true"
       - key: AI_CREDENTIAL_ENCRYPTION_KEY
         generateValue: true
       - key: DATABASE_URL

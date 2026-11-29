@@ -6,6 +6,7 @@ import {
 import { onAuthStateChanged, signIn, signUp, resetPassword, logOut, firebaseConfigured, sessionIsSaved, type SessionUser } from "./src/auth";
 import { apiConfigured, listRemoteConversations, getRemoteConversation, createRemoteConversation, appendRemoteMessage, deleteRemoteConversation, renameRemoteConversation, generateAssistantResponse, dispatchAgent, listMemories, createMemory, updateMemory, deleteMemory, listProviderPresets, listProviderCredentials, addProviderCredential, updateProviderCredential, deleteProviderCredential, type SpecialistAgent, type MemoryKind, type UserMemory, type ProviderId, type ProviderPreset, type ProviderCredential, type JPAlphaMode } from "./src/api";
 import { createSyncEngine, pendingCount, type SyncApi } from "./src/sync";
+import TradingScreen from "./src/TradingScreen";
 import { loadConversations, saveConversations, type LocalConversation, type LocalMessage } from "./src/storage";
 
 const buildId = process.env.EXPO_PUBLIC_BUILD_ID || "local";
@@ -31,6 +32,7 @@ export default function App() {
   const [jpAlphaMode, setJpAlphaMode] = useState<JPAlphaMode>("auto");
   const [memoryOpen, setMemoryOpen] = useState(false);
   const [providersOpen, setProvidersOpen] = useState(false);
+  const [tradingOpen, setTradingOpen] = useState(false);
   const [providerPresets, setProviderPresets] = useState<ProviderPreset[]>([]);
   const [providerCredentials, setProviderCredentials] = useState<ProviderCredential[]>([]);
   const [providerChoice, setProviderChoice] = useState<ProviderId>("openai");
@@ -82,7 +84,7 @@ export default function App() {
     if (engineRef.current === engine) setSyncState(result);
   }, []);
 
-  useEffect(() => { if (!user) { setProviderKey(""); setProviderCredentials([]); setProvidersOpen(false); } }, [user]);
+  useEffect(() => { if (!user) { setProviderKey(""); setProviderCredentials([]); setProvidersOpen(false); setTradingOpen(false); } }, [user]);
 
   useEffect(() => onAuthStateChanged((next) => {
     setUser(next);
@@ -400,6 +402,7 @@ export default function App() {
           <Text style={styles.homeTitle}>Good to see you.</Text>
           <Text style={styles.subheading}>What would you like to work on?</Text>
           {!sessionIsSaved() && <View style={styles.notice}><Text style={styles.noticeTitle}>Sign-in not saved on this device</Text><Text style={styles.noticeText}>You can keep working, but you will need to sign in again after closing the app.</Text></View>}
+          <Pressable accessibilityRole="button" style={styles.memoryShortcut} onPress={() => setTradingOpen(true)}><Text style={styles.memoryShortcutIcon}>↗</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>Auto trading bot</Text><Text style={styles.memoryShortcutSub}>Paper scalping for forex, crypto, stocks, indices and perpetuals</Text></View><Text style={styles.arrow}>›</Text></Pressable>
           <Pressable style={styles.memoryShortcut} onPress={() => void openProviders()}><Text style={styles.memoryShortcutIcon}>⌘</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>AI provider connections</Text><Text style={styles.memoryShortcutSub}>Add multiple OpenAI, Grok, Gemini and other API keys</Text></View><Text style={styles.arrow}>›</Text></Pressable>
           <Pressable style={styles.memoryShortcut} onPress={() => void openMemory()}><Text style={styles.memoryShortcutIcon}>✧</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>Personal memory</Text><Text style={styles.memoryShortcutSub}>Review and manage what Jopearl AI remembers</Text></View><Text style={styles.arrow}>›</Text></Pressable>
           <Pressable style={styles.newChat} onPress={createConversation}><Text style={styles.newChatIcon}>＋</Text><View style={styles.flex}><Text style={styles.newChatTitle}>Start a conversation</Text><Text style={styles.newChatSub}>Open a fresh workspace</Text></View><Text style={styles.arrow}>›</Text></Pressable>
@@ -452,6 +455,8 @@ export default function App() {
           <View style={styles.composer}><TextInput value={draft} onChangeText={setDraft} placeholder="Message JP-Alpha…" placeholderTextColor="#777D9A" style={styles.composerInput} multiline maxLength={100000} /><Pressable accessibilityRole="button" accessibilityLabel="Send message" onPress={sendMessage} disabled={!draft.trim() || generating} style={[styles.send, (!draft.trim() || generating) && styles.disabled]}><Text style={styles.sendText}>{generating ? "…" : "↑"}</Text></Pressable></View>
         </KeyboardAvoidingView>
       )}
+      {/* Mounted per user, so one account never sees another's bots. */}
+      {user && <TradingScreen key={user.uid} visible={tradingOpen} getToken={user.getIdToken} onClose={() => setTradingOpen(false)} />}
       <Modal visible={providersOpen} transparent animationType="slide" onRequestClose={() => { setProvidersOpen(false); setProviderKey(""); }}>
         <View style={styles.modalBackdrop}>
           <View style={[styles.modalCard, styles.memoryModal]}>
