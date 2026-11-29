@@ -9,6 +9,7 @@ FIREBASE_PROJECT_ID = "jopearl-ai"
 # ALLOWED_ORIGINS is a comma-separated list; leave empty for non-browser clients.
 ALLOWED_ORIGINS = ""
 PAPER_TRADING_ENABLED = "false"
+ORDERBOOK_ENABLED = "true"
 
 [[d1_databases]]
 binding = "DB"

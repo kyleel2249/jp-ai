@@ -1,7 +1,7 @@
 import {DEFAULT_CONFIG,makeInstrument,newState,PaperEngine,parseCandle,validateConfig,analyzeIndicators,type AssetClass,type BotConfig,type Candle} from "./engine";
 import {fetchOrderFlow} from "./orderbook";
 
-type Env={DB:D1Database;PAPER_TRADING_ENABLED?:string};
+type Env={DB:D1Database;PAPER_TRADING_ENABLED?:string;ORDERBOOK_ENABLED?:string};
 class InputError extends Error {}
 type User={sub:string;email?:string};
 const INTERVALS:Record<string,number>={"1m":60,"3m":180,"5m":300,"15m":900};
@@ -166,7 +166,7 @@ export async function handlePaperApi(request:Request,env:Env,user:User,headers:H
     engine.warmUp(candles);
    }else{
     if(engine.state.candles.length<60)return response(409,{detail:"Load at least 60 closed candles using warmup:true before execution"},headers);
-    const orderFlow=["crypto","perpetual"].includes(row.asset_class)?await fetchOrderFlow(row.symbol,row.asset_class):undefined;
+    const orderFlow=env.ORDERBOOK_ENABLED==="true"&&["crypto","perpetual"].includes(row.asset_class)?await fetchOrderFlow(row.symbol,row.asset_class):undefined;
     for(let index=0;index<candles.length;index++){
      const gate=orderFlow?(index===candles.length-1?orderFlow:null):undefined;
      if(engine.step(candles[index],true,gate))processed++;
