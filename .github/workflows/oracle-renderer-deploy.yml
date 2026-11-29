@@ -22,6 +22,7 @@ jobs:
       - name: Configure SSH
         env:
           OCI_SSH_PRIVATE_KEY: ${{ secrets.OCI_SSH_PRIVATE_KEY }}
+          OCI_SSH_KNOWN_HOSTS: ${{ secrets.OCI_SSH_KNOWN_HOSTS }}
           OCI_HOST: ${{ secrets.OCI_HOST }}
         run: |
           install -m 700 -d ~/.ssh
