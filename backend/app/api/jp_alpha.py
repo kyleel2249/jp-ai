@@ -54,14 +54,21 @@ class JPAlphaRequest(BaseModel):
     mode: Literal["auto", "fast", "deep", "consensus"] = "auto"
 
 
-def select_workforce(task: str, mode: str = "auto") -> list[str]:
+def select_workforce(task: str, mode: str = "auto", engine_count: int = 0) -> list[str]:
     """Choose a bounded specialist set, or all 16 in deliberate deep mode."""
     if mode == "deep":
         return WORKFORCE.copy()
     if mode == "fast":
         return ["general", "analysis"]
     if mode == "consensus":
-        return ["research", "analysis", "cybersecurity_specialist", "automated_testing_expert"]
+        selected = ["research", "analysis", "cybersecurity_specialist", "automated_testing_expert"]
+        target = min(max(len(selected), engine_count), len(WORKFORCE)) if engine_count else len(selected)
+        for role in WORKFORCE:
+            if len(selected) >= target:
+                break
+            if role not in selected:
+                selected.append(role)
+        return selected
     text = task.casefold()
     chosen: list[str] = []
     groups = [
@@ -155,7 +162,6 @@ async def run_jp_alpha(payload: JPAlphaRequest, request: Request,
     if not history or history[-1].role != "user" or history[-1].content != payload.task:
         raise HTTPException(status_code=409, detail="Save the user message before requesting JP-Alpha")
 
-    workforce = select_workforce(payload.task, payload.mode)
     credential_rows = (await db.execute(
         select(ProviderCredential).where(
             ProviderCredential.user_id == user["uid"], ProviderCredential.enabled.is_(True)
@@ -185,6 +191,7 @@ async def run_jp_alpha(payload: JPAlphaRequest, request: Request,
             "message": "JP-Alpha needs AI_ENABLED=true and at least one decryptable provider key.",
         })
 
+    workforce = select_workforce(payload.task, payload.mode, len(engines))
     execution = AgentExecution(
         user_id=user["uid"], conversation_id=conversation.id, agent_name="jp_alpha",
         status="running",
