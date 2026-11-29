@@ -40,7 +40,9 @@ async function firebaseClaims(token: string, project: string): Promise<Claims> {
   const header=JSON.parse(new TextDecoder().decode(b64url(parts[0])));
   if(header.alg!=="RS256" || typeof header.kid!=="string") throw new Error("invalid_token");
   if(!jwksCache || jwksCache.expires<Date.now()) {
-    let response:Response;\n    try { response=await fetch("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"); }\n    catch { throw new Error("identity_unavailable"); }
+    let response:Response;
+    try { response=await fetch("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"); }
+    catch { throw new Error("identity_unavailable"); }
     if(!response.ok) throw new Error("identity_unavailable");
     const body=await response.json() as {keys:JsonWebKey[]};
     jwksCache={keys:body.keys,expires:Date.now()+50*60*1000};
@@ -64,7 +66,8 @@ async function authenticate(request:Request,env:Env):Promise<Claims|null> {
   const value=request.headers.get("Authorization")??"";
   const match=/^Bearer ([A-Za-z0-9._~-]+)$/.exec(value);
   if(!match) return null;
-  try { return await firebaseClaims(match[1],env.FIREBASE_PROJECT_ID); }\n  catch(e) { if(e instanceof Error && e.message==="identity_unavailable") throw e; throw new Error("invalid_token"); }
+  try { return await firebaseClaims(match[1],env.FIREBASE_PROJECT_ID); }
+  catch(e) { if(e instanceof Error && e.message==="identity_unavailable") throw e; throw new Error("invalid_token"); }
 }
 async function limited(env:Env, key:string):Promise<boolean> {
   const now=Math.floor(Date.now()/1000), bucket=Math.floor(now/WINDOW_SECONDS)*WINDOW_SECONDS;
