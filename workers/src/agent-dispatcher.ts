@@ -17,6 +17,8 @@ export async function dispatchQueuedAgentJobs(env:Env,limit=1){
   if(claimed.meta?.changes!==1)continue;
   summary.claimed++;
   await addEvent(env,candidate.user_id,candidate.id,candidate.status==="running"?"job.reclaimed":"job.claimed",{worker_id:workerId,source:"scheduled_dispatcher",lease_until:leaseUntil});
+  const traceRowId=uuid(),traceId=uuid(),spanId=uuid(),traceStartedAt=Date.now(),traceStart=stamp();
+  await env.DB.prepare("INSERT INTO agent_traces(id,user_id,job_id,trace_id,span_id,parent_span_id,agent_name,operation,status,started_at,ended_at,duration_ms,input_tokens,output_tokens,estimated_cost_usd,error_code,attributes_json) VALUES(?,?,?,?,?,?,?,?, 'running',?,NULL,NULL,0,0,0,NULL,?)").bind(traceRowId,candidate.user_id,candidate.id,traceId,spanId,null,"JP-Alpha","scheduled_research",traceStart,JSON.stringify({attempt:Number(candidate.attempt_count||0)+1,job_type:candidate.job_type})).run();
   let conversationId="",payload:any=null;
   try{
    const input=JSON.parse(candidate.input_json||"{}"),task=String(input.goal||input.task||input.query||"").trim();
@@ -47,12 +49,14 @@ export async function dispatchQueuedAgentJobs(env:Env,limit=1){
    const finished=stamp();
    const updated=await env.DB.prepare("UPDATE agent_jobs SET status='succeeded',result_json=?,checkpoint_json=?,lease_owner=NULL,lease_until=NULL,error_code=NULL,updated_at=? WHERE id=? AND status='running' AND lease_owner=?").bind(result,JSON.stringify({conversation_id:conversationId,completed_at:finished}),finished,candidate.id,workerId).run();
    if(updated.meta?.changes!==1)throw new Error("job_lease_lost_before_completion");
+   await env.DB.prepare("UPDATE agent_traces SET status='succeeded',ended_at=?,duration_ms=?,input_tokens=?,output_tokens=?,attributes_json=? WHERE id=? AND user_id=?").bind(finished,Math.max(0,Date.now()-traceStartedAt),Math.max(0,Number(payload.usage?.prompt_tokens)||0),Math.max(0,Number(payload.usage?.completion_tokens)||0),JSON.stringify({conversation_id:conversationId,provider:payload.provider,model:payload.model,cost_estimate_status:"unavailable"}),traceRowId,candidate.user_id).run();
    await addEvent(env,candidate.user_id,candidate.id,"job.succeeded",{conversation_id:conversationId,provider:payload.provider,model:payload.model});
    summary.completed++;
   }catch(error){
    const message=error instanceof Error?error.message:"agent_execution_failed",attempt=Number(candidate.attempt_count||0)+1,exhausted=attempt>=Number(candidate.max_attempts||3),retryDelay=message==="job_wall_time_budget_exceeded"?(maxWallSeconds+30)*1000:Math.min(3600000,30000*Math.pow(2,Math.max(0,attempt-1))),next=new Date(Date.now()+retryDelay).toISOString(),finished=stamp();
    const nextStatus=exhausted?"failed":"queued";
    await env.DB.prepare("UPDATE agent_jobs SET status=?,available_at=?,error_code=?,lease_owner=NULL,lease_until=NULL,updated_at=? WHERE id=? AND status='running' AND lease_owner=?").bind(nextStatus,next,message.slice(0,120),finished,candidate.id,workerId).run();
+   await env.DB.prepare("UPDATE agent_traces SET status='failed',ended_at=?,duration_ms=?,error_code=?,attributes_json=? WHERE id=? AND user_id=?").bind(finished,Math.max(0,Date.now()-traceStartedAt),message.slice(0,120),JSON.stringify({conversation_id:conversationId||null,attempt,will_retry:!exhausted}),traceRowId,candidate.user_id).run();
    await addEvent(env,candidate.user_id,candidate.id,exhausted?"job.failed":"job.retry_scheduled",{error_code:message.slice(0,120),next_attempt_at:exhausted?null:next});
    summary.failed++;
   }
