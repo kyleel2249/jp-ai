@@ -95,6 +95,7 @@ export async function getAiProviderStatus(token: string): Promise<{
 }
 
 
+export type JPAlphaMode = "auto" | "fast" | "deep" | "consensus";
 export type SpecialistAgent = "general" | "research" | "writing" | "coding" | "analysis" | "planning" | "orchestrator" | "jp_alpha" | "software_delivery" | "frontend_experience";
 export type AgentDispatchResult = {
   id: string;
@@ -109,13 +110,13 @@ export type AgentDispatchResult = {
 };
 
 export async function dispatchAgent(
-  token: string, agent: SpecialistAgent, task: string, conversationId: string,
+  token: string, agent: SpecialistAgent, task: string, conversationId: string, jpAlphaMode: JPAlphaMode = "auto",
 ): Promise<AgentDispatchResult> {
   const path = agent === "jp_alpha" ? "/jp-alpha/run"
     : agent === "orchestrator" ? "/agents/orchestrate"
       : agent === "software_delivery" || agent === "frontend_experience" ? "/agents/team-dispatch" : "/agents/dispatch";
   const body = agent === "jp_alpha"
-    ? { task, conversation_id: conversationId, mode: "auto" }
+    ? { task, conversation_id: conversationId, mode: jpAlphaMode }
     : agent === "orchestrator"
       ? { task, conversation_id: conversationId }
       : agent === "software_delivery" || agent === "frontend_experience"
