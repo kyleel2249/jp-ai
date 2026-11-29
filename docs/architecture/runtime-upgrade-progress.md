@@ -101,7 +101,7 @@ Interactive computer-use (click/type/screenshots/persistent sessions), MCP OAuth
 
 ### Current requested capabilities — status after this tranche
 
-- Full multi-step workflows: durable DAG/state and reverse-order compensation queue implemented in code; autonomous execution adapters, approval integration at each consequential step, robust compensation-failure recovery and end-to-end runtime verification remain.
+- Full multi-step workflows: durable DAG/state and reverse-order compensation queue implemented in code; autonomous execution adapters, approval integration at each consequential step, a compensation-failure terminal state is now recorded for operator recovery; automated recovery/retry policy and end-to-end runtime verification remain.
 - Interactive computer use: still read-only Browser Run; click/type/screenshot streaming, persistent authenticated sessions and human handoff are not implemented.
 - MCP OAuth: discovery/PKCE/token lifecycle, trust verification, scope management and revocation are not yet implemented. Existing MCP discovery and tool approval queue remain.
 - Persistent interpreter: file-mount support is ephemeral; persistent workspace storage, package installation and resource quotas remain.
@@ -110,3 +110,5 @@ Interactive computer-use (click/type/screenshots/persistent sessions), MCP OAuth
 - MP4 rendering and generative video: not implemented; requires a separate media worker/transcoder and a free/low-cost provider with explicitly understood quotas.
 - FX/multi-venue feeds: validated multi-source FX ingestion, quote freshness/consistency scoring and venue normalization remain; existing Binance order-flow analytics are crypto-focused and advisory.
 
+
+- Compensation failures now persist as a distinct `compensation_failed` workflow/step state with an auditable event, rather than leaving a workflow silently marked as compensating. The latest CI run for this small follow-up is still pending at the time of this documentation update.
