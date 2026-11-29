@@ -120,3 +120,8 @@ test("equity and trade ledger reconcile after a forced flatten",()=>{
  const total=e.closed.reduce((sum,t)=>sum+t.net_pnl,0);
  assert.ok(Math.abs(e.state.balance-DEFAULT_CONFIG.starting_balance-total)<1e-8);
 });
+
+test("unobserved candle gaps flatten open positions at the first available open",()=>{
+ const e=opened(1);e.step(bar(8,95,96,94,95),false);
+ assert.equal(e.closed[0].reason,"data_gap");assert.equal(e.state.position,null);
+});
