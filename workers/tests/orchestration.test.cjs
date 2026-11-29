@@ -6,8 +6,8 @@ function db() {
   return { rows, events, traces, evaluations, prepare(sql) {
     return { args: [], bind(...args) { this.args=args; return this; },
       async first() {
+        if (sql.includes("WHERE user_id=? AND idempotency_key=?")) return [...rows.values()].find(x=>x.user_id===this.args[0]&&x.idempotency_key===this.args[1])||null;
         if (sql.includes("SELECT * FROM agent_jobs")) return rows.get(this.args[0])?.user_id===this.args[1] ? rows.get(this.args[0]) : null;
-        if (sql.includes("SELECT * FROM agent_jobs WHERE user_id=? AND idempotency_key=?")) return [...rows.values()].find(x=>x.user_id===this.args[0]&&x.idempotency_key===this.args[1])||null;
         if (sql.includes("SELECT status,COUNT")) return {results:[]};
         return {};
       },
