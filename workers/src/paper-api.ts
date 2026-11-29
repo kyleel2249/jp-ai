@@ -125,8 +125,9 @@ export async function handlePaperApi(request:Request,env:Env,user:User,headers:H
   if(action==="start"&&method==="POST"){
    if(env.PAPER_TRADING_ENABLED!=="true")return response(503,{detail:"Paper execution is disabled by the safety gate"},headers);
    const {cfg,engine}=engineFor(row),body=await bodyJson(request);
-   if((engine.state.halt==="max_drawdown"||engine.state.halt==="data_gap")&&body.reset_halt!==true)return response(409,{detail:"Maximum drawdown reached. Review results and explicitly reset the halt."},headers);
-   if(body.reset_halt===true||url.searchParams.get("reset_halt")==="true")engine.resetHalt();engine.state.pending=null;
+   const resetRequested=body.reset_halt===true||url.searchParams.get("reset_halt")==="true";
+   if((engine.state.halt==="max_drawdown"||engine.state.halt==="data_gap")&&!resetRequested)return response(409,{detail:"Safety halt active. Review results and explicitly reset the halt."},headers);
+   if(resetRequested)engine.resetHalt();engine.state.pending=null;
    const next=Number(row.revision)+1,now=Math.floor(Date.now()/1000),mutationId=crypto.randomUUID();
    const res=await db.prepare("UPDATE paper_bots SET status='running',state_json=?,revision=revision+1,last_error=NULL,last_checked_at=?,mutation_id=? WHERE id=? AND user_id=? AND revision=?")
     .bind(JSON.stringify(engine.state),now,mutationId,id,uid,row.revision).run();
