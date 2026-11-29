@@ -17,6 +17,12 @@ Jopearl AI is an independent, Android-first AI ecosystem. It will combine multip
 
 The platform is hybrid by design: integrate capable hosted and open-weight models first, own the orchestration and agent infrastructure, then develop and evaluate adapted open models over time. Provider credentials remain server-side.
 
+## Deployment policy
+
+- Jopearl AI and JP-Alpha use a Cloudflare-first architecture: Workers for APIs and orchestration, D1 for relational state, R2 for private objects, Vectorize for semantic retrieval, and Cloudflare-native queues, workflows, cron and Browser Run where supported.
+- Oracle Cloud and Render are explicitly excluded from the platform. No OCI VM, SSH deployment, Oracle-hosted renderer/browser worker, or Render service is an accepted runtime dependency.
+- Workloads that cannot run safely or reliably on Cloudflare must use a separately reviewed provider or remain unavailable until a suitable alternative exists. Do not silently introduce another hosting dependency or imply that Cloudflare Free provides unlimited compute, browser minutes, CPU, storage or bandwidth.
+
 ## Repository layout
 
 - `apps/android` — Android-first Expo application.
