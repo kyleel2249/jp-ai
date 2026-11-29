@@ -176,8 +176,8 @@ async function invokeMcp(env:Env,user:string,connectionId:string,action:string,p
   if(!cfg.refresh_token)throw Error("mcp_oauth_token_expired");
   const form=new URLSearchParams({grant_type:"refresh_token",refresh_token:cfg.refresh_token,client_id:cfg.client_id||""});if(cfg.client_secret)form.set("client_secret",cfg.client_secret);
   const refreshed=await fetch(publicUrl(cfg.token_endpoint).toString(),{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded","accept":"application/json"},body:form.toString(),redirect:"manual",signal:AbortSignal.timeout(12000)});
-  if(!refreshed.ok)throw Error("mcp_oauth_refresh_failed");const token:any=await refreshed.json();if(typeof token.access_token!=="string")throw Error("mcp_oauth_refresh_invalid");
-  cfg={...cfg,token:token.access_token,refresh_token:typeof token.refresh_token==="string"?token.refresh_token:cfg.refresh_token,expires_at:Date.now()+Math.max(60,Number(token.expires_in)||3600)*1000};
+  if(!refreshed.ok)throw Error("mcp_oauth_refresh_failed");const raw=await refreshed.text();if(raw.length>20000)throw Error("mcp_oauth_refresh_invalid");const token:any=JSON.parse(raw);if(typeof token.access_token!=="string"||token.access_token.length>12000)throw Error("mcp_oauth_refresh_invalid");const granted=typeof token.scope==="string"?token.scope.split(/\\s+/).filter(Boolean):cfg.scopes||[];if(granted.some((scope:string)=>!(cfg.scopes||[]).includes(scope)))throw Error("mcp_oauth_refresh_scope_escalation");
+  cfg={...cfg,token:token.access_token,scopes:granted,refresh_token:typeof token.refresh_token==="string"?token.refresh_token:cfg.refresh_token,expires_at:Date.now()+Math.max(60,Number(token.expires_in)||3600)*1000};
   await env.DB.prepare("UPDATE mcp_connections SET encrypted_config=?,session_id=NULL,updated_at=? WHERE id=? AND user_id=?").bind(await encryptConfig(env,cfg),stamp(),connectionId,user).run();
  }
  const token=cfg.token as string|undefined;let session=row.session_id as string|undefined;
