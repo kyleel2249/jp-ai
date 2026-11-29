@@ -180,3 +180,11 @@ Interactive computer-use (click/type/screenshots/persistent sessions), MCP OAuth
 ### Scheduled executor and MCP mobile management
 - Scheduled workflow steps now support three allowlisted action classes: JP-Alpha tasks, bounded public HTTPS GET requests (text/HTML/JSON only, 64 KiB response cap), and read-only Browser Run rendering. External side effects remain outside the automatic executor; compensation remains JP-Alpha-task-only.
 - Android now includes an MCP Connections manager. Users can create a server connection, discover issuer metadata, explicitly approve advertised scopes, start PKCE authorization using the app's `jopearlai` deep-link scheme, complete the OAuth callback, and revoke/disable access. OAuth client registration remains manual with the provider; the exact redirect URI must be registered there.
+
+
+### Latest CI snapshot
+- Cloudflare Worker checks passed for the workflow executor extension (run `46311984861`) and MCP connection metadata change (run `46312127155`).
+- Android App CI passed on the current MCP/browser/mobile UI revision (run `46312275985`).
+- Browser worker image build passed with DNS private-address checks and global session cap (run `46312292592`).
+- FFmpeg/OCR/audio-extraction renderer image build passed (run `46311375672`).
+- The newest Android APK build run `46312276144` was pending at the time of this update; no APK artifact is claimed from it yet.
