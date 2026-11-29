@@ -21,6 +21,7 @@ export interface Env {
   AI_DEFAULT_MODEL?: string;
   AI_MAX_OUTPUT_TOKENS?: string;
   MEDIA_VIDEO_ENABLED?: string;
+  AI_VISION_ENABLED?: string;
   OPENAI_API_KEY?: string; GROQ_API_KEY?: string; GEMINI_API_KEY?: string;
   XAI_API_KEY?: string; ANTHROPIC_API_KEY?: string; DEEPSEEK_API_KEY?: string;
   MISTRAL_API_KEY?: string; OPENROUTER_API_KEY?: string;
