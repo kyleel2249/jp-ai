@@ -117,3 +117,34 @@ export async function dispatchAgent(
   if (!result) throw new ApiError(503);
   return result;
 }
+
+
+export type MemoryKind = "preference" | "fact" | "goal" | "project" | "instruction";
+export type UserMemory = {
+  id: string; kind: MemoryKind; content: string; source_ref?: string | null;
+  created_at: string; updated_at: string;
+};
+
+export async function listMemories(token: string): Promise<UserMemory[]> {
+  const result = await request<{ items: UserMemory[] }>(token, "/memory?limit=100");
+  return result?.items ?? [];
+}
+export async function createMemory(token: string, kind: MemoryKind, content: string): Promise<UserMemory> {
+  const result = await request<UserMemory>(token, "/memory", {
+    method: "POST", body: JSON.stringify({ kind, content }),
+  });
+  if (!result) throw new ApiError(503);
+  return result;
+}
+export async function updateMemory(
+  token: string, id: string, changes: { kind?: MemoryKind; content?: string },
+): Promise<UserMemory> {
+  const result = await request<UserMemory>(token, "/memory/" + encodeURIComponent(id), {
+    method: "PATCH", body: JSON.stringify(changes),
+  });
+  if (!result) throw new ApiError(503);
+  return result;
+}
+export async function deleteMemory(token: string, id: string): Promise<void> {
+  await request<null>(token, "/memory/" + encodeURIComponent(id), { method: "DELETE" });
+}
