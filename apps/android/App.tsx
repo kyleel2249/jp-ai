@@ -12,6 +12,7 @@ import AgentOperations from "./src/AgentOperations";
 import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
+import * as ImageManipulator from "expo-image-manipulator";
 import { loadConversations, saveConversations, type LocalConversation, type LocalMessage } from "./src/storage";
 
 const buildId = process.env.EXPO_PUBLIC_BUILD_ID || "local";
@@ -197,8 +198,17 @@ export default function App() {
           Alert.alert("File too large", file.name + " exceeds the current 6 MB upload transport limit.");
           continue;
         }
-        const data = await FileSystem.readAsStringAsync(file.uri, { encoding: FileSystem.EncodingType.Base64 });
-        const saved = await uploadRuntimeFile(token, { filename: file.name, mime_type: file.mimeType || "application/octet-stream", data_base64: data });
+        let uploadUri=file.uri,uploadName=file.name,uploadMime=file.mimeType||"application/octet-stream";
+        if(uploadMime.startsWith("image/")&&(file.size||0)>800*1024){
+          try{
+            const compressed=await ImageManipulator.manipulateAsync(file.uri,[{resize:{width:1800}}],{compress:0.82,format:ImageManipulator.SaveFormat.JPEG});
+            const info=await FileSystem.getInfoAsync(compressed.uri);
+            if(info.exists&&(!file.size||info.size<file.size)){uploadUri=compressed.uri;uploadName=file.name.replace(/\\.[^.]+$/,"")+".jpg";uploadMime="image/jpeg";}
+          }catch{/* Keep the original image when device-side optimization is unavailable. */}
+        }
+        const data = await FileSystem.readAsStringAsync(uploadUri, { encoding: FileSystem.EncodingType.Base64 });
+        if(data.length>8*1024*1024){Alert.alert("File too large",file.name+" exceeds the safe encoded upload limit after processing.");continue;}
+        const saved = await uploadRuntimeFile(token, { filename: uploadName, mime_type: uploadMime, data_base64: data });
         uploaded.push({ id: saved.id, filename: saved.filename });
       }
       if (uploaded.length) setAttachedFiles(current => [...current, ...uploaded]);
