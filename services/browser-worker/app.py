@@ -25,7 +25,7 @@ def safe_url(raw:str):
         if not ip.is_global: raise HTTPException(422,"private_network_blocked")
     except ValueError: pass
     if host in {"localhost"} or host.endswith((".local",".internal",".localhost")): raise HTTPException(422,"private_network_blocked")
-    if not any(host==x or host.endswith("."+x) for x in ALLOWED): raise HTTPException(422,"host_not_allowlisted")
+    if "*" not in ALLOWED and not any(host==x or host.endswith("."+x) for x in ALLOWED): raise HTTPException(422,"host_not_allowlisted")
     try:
         addresses={item[4][0] for item in socket.getaddrinfo(host,443,type=socket.SOCK_STREAM)}
         if not addresses or any(not ipaddress.ip_address(address).is_global for address in addresses): raise HTTPException(422,"private_network_blocked")
