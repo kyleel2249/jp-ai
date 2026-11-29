@@ -8,6 +8,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.ai import _complete, _window
@@ -274,7 +275,7 @@ async def run_jp_alpha(payload: JPAlphaRequest, request: Request,
         execution.error_code = str(detail.get("code", "JP_ALPHA_EXECUTION_FAILED"))[:80]
         await db.commit()
         raise
-    except Exception:
+    except (SQLAlchemyError, RuntimeError, ValueError, TypeError):
         execution.status = "failed"
         execution.finished_at = datetime.now(UTC)
         execution.error_code = "JP_ALPHA_EXECUTION_FAILED"
