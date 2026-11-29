@@ -12,7 +12,7 @@ export type RemoteMessage = { id: string; role: "user" | "assistant" | "system" 
 export type RemoteSummary = { id: string; title: string; updated_at: string };
 export type RemoteConversation = RemoteSummary & { messages: RemoteMessage[]; has_more?: boolean };
 
-async function request<T>(token: string, path: string, init: RequestInit = {}, timeoutMs = REQUEST_TIMEOUT_MS): Promise<T | null> {
+export async function request<T>(token: string, path: string, init: RequestInit = {}, timeoutMs = REQUEST_TIMEOUT_MS): Promise<T | null> {
   if (!baseUrl) return null;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);

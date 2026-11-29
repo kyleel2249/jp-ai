@@ -1,0 +1,173 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from "react-native";
+import { apiConfigured } from "./api";
+import {
+  ASSET_CLASSES, DEFAULT_FORM, INTERVALS, STRATEGIES, SYMBOLS, backtestLines, botState, buildMarket,
+  hasAutomaticData, tradingApi, tradingError, type Bot, type BotForm, type Trade,
+} from "./trading";
+
+type Props = { visible: boolean; getToken: () => Promise<string>; onClose: () => void };
+const REFRESH_MS = 15_000;
+
+function Button({ label, onPress, disabled, tone }: { label: string; onPress: () => void; disabled?: boolean; tone?: "danger" | "primary" }) {
+  return <Pressable accessibilityRole="button" accessibilityState={{ disabled: Boolean(disabled) }} disabled={disabled} onPress={onPress}
+    style={[s.button, tone === "danger" && s.danger, tone === "primary" && s.primary, disabled && s.disabled]}><Text style={s.buttonText}>{label}</Text></Pressable>;
+}
+function Chip({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
+  return <Pressable accessibilityRole="button" accessibilityState={{ selected }} onPress={onPress} style={[s.chip, selected && s.chipOn]}><Text style={s.chipText}>{label}</Text></Pressable>;
+}
+function Field({ label, value, onChange, numeric }: { label: string; value: string; onChange: (v: string) => void; numeric?: boolean }) {
+  return <View><Text style={s.label}>{label}</Text><TextInput accessibilityLabel={label} value={value} onChangeText={onChange} keyboardType={numeric ? "decimal-pad" : "default"} autoCapitalize={numeric ? "none" : "characters"} autoCorrect={false} style={s.input} /></View>;
+}
+
+export default function TradingScreen({ visible, getToken, onClose }: Props) {
+  const [bots, setBots] = useState<Bot[]>([]);
+  const [form, setForm] = useState<BotForm>(DEFAULT_FORM);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [report, setReport] = useState<string[]>([]);
+  const [history, setHistory] = useState<{ id: string; items: Trade[] } | null>(null);
+  const [automatic, setAutomatic] = useState(true);
+  // Reused until a create succeeds, so a retry cannot make a second bot.
+  const createKey = useRef<{ key: string; body: string } | null>(null);
+  const tokenRef = useRef(getToken);
+  tokenRef.current = getToken;
+
+  const refresh = useCallback(async () => {
+    if (!apiConfigured) return;
+    try { setBots(await tradingApi.list(await tokenRef.current())); setError(""); }
+    catch (problem) { setError(tradingError(problem)); }
+  }, []);
+
+  useEffect(() => {
+    if (!visible || !apiConfigured) return;
+    void refresh();
+    void (async () => {
+      try { setAutomatic((await tradingApi.options(await tokenRef.current())).automatic_data_enabled); }
+      catch { /* The bot list reports connection problems. */ }
+    })();
+    const timer = setInterval(() => void refresh(), REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [visible, refresh]);
+
+  const act = async (task: (token: string) => Promise<unknown>) => {
+    setBusy(true); setError(""); setNotice("");
+    try { await task(await tokenRef.current()); await refresh(); }
+    catch (problem) { setError(tradingError(problem)); }
+    finally { setBusy(false); }
+  };
+  const set = (changes: Partial<BotForm>) => { setForm(previous => ({ ...previous, ...changes })); setReport([]); };
+
+  const create = () => {
+    const market = buildMarket(form);
+    if ("error" in market) { setError(market.error); return; }
+    const body = { ...market.payload, name: form.name.trim() || `${market.payload.symbol} scalper`, feed: hasAutomaticData(form.asset) ? "binance" as const : "push" as const };
+    const text = JSON.stringify(body);
+    if (createKey.current?.body !== text) createKey.current = { key: `bot-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`, body: text };
+    void act(async token => {
+      await tradingApi.create(token, body, createKey.current!.key);
+      createKey.current = null;
+      setNotice("Paper bot created. Start it when ready.");
+    });
+  };
+  const test = (walkForward: boolean) => {
+    const market = buildMarket(form);
+    if ("error" in market) { setError(market.error); return; }
+    setReport([]);
+    void act(async token => setReport(backtestLines(await tradingApi.backtest(token, { ...market.payload, walk_forward: walkForward }))));
+  };
+  const kill = () => void act(async token => {
+    const { stopped } = await tradingApi.kill(token);
+    setNotice(stopped ? `Emergency stop complete: ${stopped} bot(s) stopped and positions closed.` : "No running bots or open positions.");
+  });
+  const confirm = (title: string, message: string, action: string, run: () => void) =>
+    Alert.alert(title, message, [{ text: "Cancel", style: "cancel" }, { text: action, style: "destructive", onPress: run }]);
+
+  const canTest = hasAutomaticData(form.asset);
+  return (
+    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+      <KeyboardAvoidingView behavior="padding" style={s.root}>
+        <View style={s.head}><Button label="‹ Back" onPress={onClose} /><Text accessibilityRole="header" style={s.title}>Auto trading</Text></View>
+        <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
+          <View style={s.banner}><Text style={s.bannerTitle}>PAPER TRADING · NO REAL MONEY</Text><Text style={s.muted}>Orders are simulated. Results do not predict real profit, and live trading is not connected.</Text></View>
+          {!apiConfigured ? <Text style={s.error}>Auto trading runs on the Jopearl AI server, which this build is not connected to. Deploy the backend, set EXPO_PUBLIC_API_BASE_URL and rebuild the app.</Text> : <>
+            {/* Never disabled: the emergency stop must work while other requests are pending. */}
+            <Button label="EMERGENCY STOP · close all" tone="danger" onPress={kill} />
+            {!!error && <Text accessibilityLiveRegion="polite" style={s.error}>{error}</Text>}
+            {!!notice && <Text accessibilityLiveRegion="polite" style={s.notice}>{notice}</Text>}
+
+            <Text style={s.section}>Your bots</Text>
+            {bots.length === 0 && <Text style={s.muted}>No bots yet. Configure one below.</Text>}
+            {bots.map(bot => <View key={bot.id} style={s.card}>
+              <Text style={s.cardTitle}>{bot.name}</Text>
+              <Text style={s.muted}>{bot.symbol} · {bot.asset_class} · {bot.interval} · paper</Text>
+              <Text style={s.value}>Equity {bot.equity.toFixed(2)} ({bot.return_pct >= 0 ? "+" : ""}{bot.return_pct.toFixed(2)}%) · {bot.trade_count} trades</Text>
+              <Text style={s.state}>{botState(bot)}</Text>
+              {bot.feed === "binance" && !automatic && <Text style={s.error}>The server's market-data worker is switched off.</Text>}
+              {bot.feed === "push" && <Text style={s.muted}>Needs candles from your own data source through the API.</Text>}
+              {bot.position && <Text style={s.muted}>{bot.position.side > 0 ? "Long" : "Short"} {bot.position.qty} @ {bot.position.entry.toFixed(5)} · stop {bot.position.stop.toFixed(5)} · target {bot.position.target.toFixed(5)}</Text>}
+              {Object.keys(bot.rejections).length > 0 && <Text style={s.muted}>Skipped setups: {Object.entries(bot.rejections).map(([k, v]) => `${k.replace(/_/g, " ")} ${v}`).join(", ")}</Text>}
+              <View style={s.row}>
+                {bot.status === "running"
+                  ? <Button label="Stop" disabled={busy} onPress={() => confirm("Stop bot?", "Any open paper position is closed.", "Stop", () => void act(t => tradingApi.stop(t, bot.id)))} />
+                  : bot.halt === "max_drawdown"
+                    ? <Button label="Reset and start" disabled={busy} onPress={() => confirm("Reset drawdown limit?", "Review the trade history first. Drawdown tracking restarts from the current equity.", "Reset", () => void act(t => tradingApi.start(t, bot.id, true)))} />
+                    : <Button label="Start" tone="primary" disabled={busy} onPress={() => void act(t => tradingApi.start(t, bot.id))} />}
+                <Button label={history?.id === bot.id ? "Hide trades" : "Trades"} disabled={busy} onPress={() => history?.id === bot.id ? setHistory(null) : void act(async t => setHistory({ id: bot.id, items: await tradingApi.trades(t, bot.id) }))} />
+                {bot.status === "stopped" && <Button label="Delete" disabled={busy} onPress={() => confirm("Delete bot?", "Its trade history is deleted too.", "Delete", () => void act(t => tradingApi.remove(t, bot.id)))} />}
+              </View>
+              {history?.id === bot.id && (history.items.length === 0 ? <Text style={s.muted}>No closed trades yet.</Text> :
+                history.items.map(trade => <Text key={trade.id} style={s.muted}>{new Date(trade.closed_at * 1000).toLocaleString()} · {trade.side} · {trade.net_pnl >= 0 ? "+" : ""}{trade.net_pnl.toFixed(2)} ({trade.r_multiple.toFixed(2)}R) · {trade.reason.replace(/_/g, " ")}</Text>))}
+            </View>)}
+
+            <Text style={s.section}>New scalping bot</Text>
+            <View style={s.row}>{ASSET_CLASSES.map(item => <Chip key={item.id} label={item.label} selected={form.asset === item.id} onPress={() => set({ asset: item.id, symbol: SYMBOLS[item.id][0], leverage: "1" })} />)}</View>
+            <View style={s.row}>{SYMBOLS[form.asset].map(symbol => <Chip key={symbol} label={symbol} selected={form.symbol === symbol} onPress={() => set({ symbol })} />)}</View>
+            <Field label="Symbol" value={form.symbol} onChange={symbol => set({ symbol })} />
+            <Field label="Bot name (optional)" value={form.name} onChange={name => set({ name })} />
+            <Text style={s.label}>Candle interval</Text>
+            <View style={s.row}>{INTERVALS.map(interval => <Chip key={interval} label={interval} selected={form.interval === interval} onPress={() => set({ interval })} />)}</View>
+            <Text style={s.label}>Strategies</Text>
+            <View style={s.row}>{STRATEGIES.map(item => <Chip key={item.id} label={item.label} selected={form.strategies.includes(item.id)} onPress={() => set({ strategies: form.strategies.includes(item.id) ? form.strategies.filter(x => x !== item.id) : [...form.strategies, item.id] })} />)}</View>
+            <Field numeric label="Paper balance (USD)" value={form.balance} onChange={balance => set({ balance })} />
+            <Field numeric label="Risk per trade % (0.05–2)" value={form.risk} onChange={risk => set({ risk })} />
+            <Field numeric label="Daily loss limit % (0.2–10)" value={form.dailyLoss} onChange={dailyLoss => set({ dailyLoss })} />
+            <Field numeric label="Maximum drawdown % (1–30)" value={form.drawdown} onChange={drawdown => set({ drawdown })} />
+            <Field numeric label="Leverage (capped by market)" value={form.leverage} onChange={leverage => set({ leverage })} />
+            <View style={s.row}>
+              <Button label="Backtest" disabled={busy || !canTest} onPress={() => test(false)} />
+              <Button label="Walk-forward test" disabled={busy || !canTest} onPress={() => test(true)} />
+              <Button label="Create bot" tone="primary" disabled={busy} onPress={create} />
+            </View>
+            {!canTest && <Text style={s.muted}>Forex, stock and index data is not connected yet. Backtest and run these through the API with your own candles.</Text>}
+            {busy && <Text style={s.muted}>Working…</Text>}
+            {report.length > 0 && <View style={s.card}><Text style={s.cardTitle}>Test report</Text>{report.map(line => <Text key={line} style={s.value}>{line}</Text>)}</View>}
+          </>}
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
+
+const s = StyleSheet.create({
+  root: { flex: 1, backgroundColor: "#090B18", paddingTop: Platform.OS === "android" ? StatusBar.currentHeight ?? 0 : 44 },
+  head: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 8 },
+  title: { color: "#F5F6FF", fontSize: 20, fontWeight: "800" },
+  body: { padding: 16, gap: 10, paddingBottom: 48 },
+  banner: { backgroundColor: "#2A2312", borderColor: "#B8912F", borderWidth: 1, borderRadius: 12, padding: 12, gap: 4 },
+  bannerTitle: { color: "#FFD76A", fontWeight: "800", fontSize: 13 },
+  section: { color: "#F5F6FF", fontSize: 17, fontWeight: "700", marginTop: 12 },
+  card: { backgroundColor: "#15192D", borderColor: "#292F4D", borderWidth: 1, borderRadius: 14, padding: 14, gap: 6 },
+  cardTitle: { color: "#F5F6FF", fontSize: 15, fontWeight: "700" },
+  value: { color: "#E4E6F5", fontSize: 13 }, state: { color: "#C8BEFF", fontSize: 13, fontWeight: "600" },
+  muted: { color: "#9CA3C2", fontSize: 12 }, label: { color: "#9CA3C2", fontSize: 12, marginBottom: 4 },
+  error: { color: "#FF91A8", fontSize: 13 }, notice: { color: "#8BE0B0", fontSize: 13 },
+  input: { minHeight: 46, color: "#F5F6FF", backgroundColor: "#0F1223", borderColor: "#2F3556", borderWidth: 1, borderRadius: 10, paddingHorizontal: 12 },
+  row: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  chip: { minHeight: 44, justifyContent: "center", paddingHorizontal: 12, borderRadius: 22, borderWidth: 1, borderColor: "#2F3556" },
+  chipOn: { backgroundColor: "#4B3BA8", borderColor: "#9B8CFF" }, chipText: { color: "#F5F6FF", fontSize: 12 },
+  button: { minHeight: 44, justifyContent: "center", alignItems: "center", paddingHorizontal: 16, borderRadius: 10, backgroundColor: "#262C48" },
+  primary: { backgroundColor: "#705DF2" }, danger: { backgroundColor: "#B3243B" }, disabled: { opacity: 0.45 },
+  buttonText: { color: "#FFFFFF", fontWeight: "700", fontSize: 13 },
+});

@@ -13,5 +13,5 @@
       "@react-native-async-storage/async-storage": ["./tests/types/async-storage.d.ts"]
     }
   },
-  "files": ["src/sync.ts", "src/model.ts", "src/api.ts", "src/auth.ts", "src/storage.ts", "src/env.d.ts"]
+  "files": ["src/sync.ts", "src/model.ts", "src/api.ts", "src/auth.ts", "src/storage.ts", "src/trading.ts", "src/env.d.ts"]
 }

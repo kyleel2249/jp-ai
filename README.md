@@ -65,3 +65,7 @@ Never commit API keys, Firebase service-account files, production environment fi
 ## Project status
 
 The backend foundation and CI checks are in place. Firebase Authentication provider enablement, Android sign-in UI, a compliant hosted API/database, provider credentials and production signing still require completion. The GCP Terraform directory is an inactive historical reference and must not be applied under the $0 policy. See [Phase 1](docs/development/phase-1.md) and [free-tier architecture](docs/architecture/free-tier.md).
+
+## Auto trading (paper only)
+
+Simulated scalping bots with risk controls and backtesting. See [docs/trading/auto-trading.md](docs/trading/auto-trading.md).

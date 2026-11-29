@@ -25,6 +25,11 @@ async def get_db_session() -> AsyncIterator[AsyncSession]:
         yield session
 
 
+def session_factory():
+    """For background tasks that run outside a request."""
+    return _factory
+
+
 async def _ping() -> None:
     async with _engine.connect() as connection:
         await connection.exec_driver_sql("SELECT 1")
