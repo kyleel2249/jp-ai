@@ -23,6 +23,7 @@ export interface Env {
   MEDIA_VIDEO_ENABLED?: string;
   AI_VISION_ENABLED?: string;
   AI_AUDIO_TRANSCRIPTION_ENABLED?: string;
+  BROWSER?: Fetcher;
   OPENAI_API_KEY?: string; GROQ_API_KEY?: string; GEMINI_API_KEY?: string;
   XAI_API_KEY?: string; ANTHROPIC_API_KEY?: string; DEEPSEEK_API_KEY?: string;
   MISTRAL_API_KEY?: string; OPENROUTER_API_KEY?: string;
