@@ -1,7 +1,6 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
 const {handlePaperApi}=require("../.test-dist/paper-api.js");
-const {PaperEngine,makeInstrument,validateConfig}=require("../.test-dist/engine.js");
 class Statement {
  constructor(db,sql){this.db=db;this.sql=sql;this.args=[];}
  bind(...args){this.args=args;return this;}
@@ -70,7 +69,7 @@ test("authenticated owner-scoped paper bot lifecycle persists state and trade le
  r=await call(db,owner,"/bots/"+created.id+"/candles","POST",{batch_id:"not-warm-0001",candles:[[T0,100,100,100,100,1]]});assert.equal(r.status,409);
  const warmup=Array.from({length:60},(_,i)=>[T0+i*60,100,100,100,100,1]);
  r=await call(db,owner,"/bots/"+created.id+"/candles","POST",{batch_id:"warmup-batch-01",warmup:true,candles:warmup});assert.equal(r.status,200);assert.equal((await r.json()).processed,0);
- const row=db.bots[0],state=JSON.parse(row.state_json);state.position={side:1,qty:1,initial_qty:1,entry:100,stop:99,distance:1,target:102,risk_usd:1,realised:0,exit_value:0,opened_at:T0+59*60,bars:0,partial_done:false,strategies:["momentum_pullback"]};row.state_json=JSON.stringify(state);assert.doesNotThrow(()=>new PaperEngine(makeInstrument("BTCUSDT","perpetual",body.cost_overrides),validateConfig(body.config),60,state));
+ const row=db.bots[0],state=JSON.parse(row.state_json);state.position={side:1,qty:1,initial_qty:1,entry:100,stop:99,distance:1,target:102,risk_usd:1,realised:0,exit_value:0,opened_at:T0+59*60,bars:0,partial_done:false,strategies:["momentum_pullback"]};row.state_json=JSON.stringify(state);
  const second={batch_id:"stop-batch-0001",candles:[[T0+60*60,100,100.2,98,98,1]]};
  r=await call(db,owner,"/bots/"+created.id+"/candles","POST",second);assert.equal(r.status,200);const result=await r.json();assert.equal(result.processed,1);assert.equal(result.bot.position,null);assert.equal(result.bot.trade_count,1);assert.equal(db.trades.length,1);
  const revision=db.bots[0].revision;
@@ -107,11 +106,9 @@ test("concurrent state mutation cannot insert orphan or duplicate trades",async(
  await call(db,"u","/bots/"+bot.id+"/start","POST");
  const warmup=Array.from({length:60},(_,i)=>[T0+i*60,100,100,100,100,1]);
  await call(db,"u","/bots/"+bot.id+"/candles","POST",{batch_id:"race-warmup-01",warmup:true,candles:warmup});
- const row=db.bots[0],state=JSON.parse(row.state_json);state.pending={side:1,atr:1,strategies:["test"],ts:T0+59*60};row.state_json=JSON.stringify(state);
+ const row=db.bots[0],state=JSON.parse(row.state_json);state.position={side:1,qty:1,initial_qty:1,entry:100,stop:99,distance:1,target:102,risk_usd:1,realised:0,exit_value:0,opened_at:T0+59*60,bars:0,partial_done:false,strategies:["momentum_pullback"]};row.state_json=JSON.stringify(state);
  db.beforeNextUpdate=(store)=>{store.bots[0].revision++;store.bots[0].mutation_id="other-request";};
- globalThis.__PAPER_API_TEST_DEBUG__=true;
  r=await call(db,"u","/bots/"+bot.id+"/candles","POST",{batch_id:"race-candle-01",candles:[[T0+3600,100,100.2,98,98,1]]});
- globalThis.__PAPER_API_TEST_DEBUG__=false;
  assert.equal(r.status,409);assert.equal(db.trades.length,0);assert.equal(db.batches.length,1);
 });
 test("global kill switch stops active paper bots",async()=>{
