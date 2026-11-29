@@ -81,9 +81,32 @@ The specialist registry now includes the requested roles and two coordinated tea
 
 The authenticated `GET /api/v1/agents/teams` endpoint returns team composition. `POST /api/v1/agents/team-dispatch` runs each team specialist sequentially, passes earlier findings as untrusted analysis context, synthesizes a final answer, and records the full execution. These are AI role prompts executed by the configured model gateway, not independent human engineers or separate model instances. Team runs invoke multiple model calls and can consume substantially more provider quota than a single-agent response.
 
+## JP-Alpha — unified Jopearl intelligence
+
+JP-Alpha is the product's unified model identity and orchestration runtime. It is not represented as a newly trained foundation model: it combines the configured external model engines through a single authenticated Jopearl interface, adaptive routing, specialist delegation, provider failover, memory context, synthesis and quality review. The architecture keeps model-provider secrets on the backend and keeps the Android client provider-agnostic.
+
+Implemented API:
+- `GET /api/v1/jp-alpha/status` — JP-Alpha version, engine availability, specialist workforce and modes.
+- `POST /api/v1/jp-alpha/run` — authenticated, conversation-owned JP-Alpha execution and persistence.
+
+The full requested 16-persona workforce is registered and available to JP-Alpha: Principal Software Architect, Senior Full-Stack Engineer, Android/Capacitor Engineer, Backend Infrastructure Engineer, Cybersecurity Specialist, DevOps Engineer, QA Automation Engineer, Principal Frontend Architect, Senior Software Engineer, HTML5 Specialist, JavaScript Runtime Engineer, UI/UX Engineer, Accessibility Specialist, Application Security Engineer, Performance Engineer and Automated Testing Expert.
+
+Execution modes:
+- **Fast:** a compact generalist and analysis pass.
+- **Balanced / Auto:** keyword-aware adaptive delegation, with principal architecture and automated-testing review roles.
+- **Deep:** all 16 requested specialist roles, followed by a synthesis pass.
+- **Consensus:** research, analysis, security and testing perspectives, rotated across distinct configured providers when available.
+
+JP-Alpha rotates specialist calls across distinct enabled provider IDs, tries each provider's enabled credentials in default-first order, and falls back to the complete available provider pool when a preferred engine fails. The final synthesis reconciles specialist findings, highlights uncertainty and material risks, and records engine/model usage. Recent user-managed memories are included only as untrusted reference data. A successful run is persisted as a JP-Alpha assistant message and an AgentExecution record.
+
+**Usage and billing:** Deep mode makes up to 17 model calls (16 specialists plus synthesis); balanced and consensus modes also make multiple calls. Provider charges and quotas still apply. The runtime does not promise free inference, does not create a billing account, and does not enable paid services automatically. Keep `AI_ENABLED=false` until a suitable provider and cost controls have been deliberately configured.
+
+**Foundation-model roadmap:** a genuinely independent JP-Alpha foundation model would require a licensed training corpus, model architecture and tokenizer decisions, training/evaluation infrastructure, safety tuning, model weights, deployment and ongoing maintenance. The current implementation is the unified multi-model orchestration layer and provides a path to introduce a self-hosted JP-Alpha model engine later without changing the Android-facing identity.
+
 ## API
 
 - `GET /api/v1/ai/status` — authenticated provider availability.
+- `GET /api/v1/jp-alpha/status` and `POST /api/v1/jp-alpha/run` — unified JP-Alpha model identity and execution.
 - `POST /api/v1/ai/generate` — generate from the latest persisted user message in an owned conversation.
 - `GET /api/v1/agents` — authenticated specialist registry.
 - `GET /api/v1/agents/teams` — authenticated specialist team definitions.
