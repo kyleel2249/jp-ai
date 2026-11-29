@@ -109,7 +109,9 @@ test("concurrent state mutation cannot insert orphan or duplicate trades",async(
  await call(db,"u","/bots/"+bot.id+"/candles","POST",{batch_id:"race-warmup-01",warmup:true,candles:warmup});
  const row=db.bots[0],state=JSON.parse(row.state_json);state.pending={side:1,atr:1,strategies:["test"],ts:T0+59*60};row.state_json=JSON.stringify(state);
  db.beforeNextUpdate=(store)=>{store.bots[0].revision++;store.bots[0].mutation_id="other-request";};
+ globalThis.__PAPER_API_TEST_DEBUG__=true;
  r=await call(db,"u","/bots/"+bot.id+"/candles","POST",{batch_id:"race-candle-01",candles:[[T0+3600,100,100.2,98,98,1]]});
+ globalThis.__PAPER_API_TEST_DEBUG__=false;
  assert.equal(r.status,409);assert.equal(db.trades.length,0);assert.equal(db.batches.length,1);
 });
 test("global kill switch stops active paper bots",async()=>{

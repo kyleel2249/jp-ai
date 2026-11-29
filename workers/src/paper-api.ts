@@ -179,6 +179,7 @@ export async function handlePaperApi(request:Request,env:Env,user:User,headers:H
   }
   return response(405,{detail:"Method not allowed"},headers);
  }catch(e){
+  if((globalThis as any).__PAPER_API_TEST_DEBUG__===true)console.error(e);
   const message=e instanceof Error?e.message:"";
   if(message==="body_too_large")return response(413,{detail:"Request body too large"},headers);
   if(e instanceof SyntaxError)return response(400,{detail:"Invalid JSON"},headers);
