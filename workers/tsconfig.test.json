@@ -18,6 +18,7 @@
     "src/orderbook.ts",
     "src/conversation-api.ts",
     "src/ai.ts",
-    "src/runtime.ts"
+    "src/runtime.ts",
+    "src/workflow-api.ts"
   ]
 }
