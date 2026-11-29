@@ -147,3 +147,45 @@ export class PaperEngine {
  resetHalt(){this.state.halt=null;this.state.peak_equity=this.state.day_start_equity=this.state.equity;this.state.consecutive_losses=this.state.cooldown=0;}
 }
 export function processCandles(i:Instrument,cfg:BotConfig,interval:number,state:any,rows:unknown[],allowEntry=true){const e=new PaperEngine(i,cfg,interval,state);let processed=0;for(const row of rows)if(e.step(row,allowEntry))processed++;return {state:e.state,closed:e.closed,processed};}
+
+export function analyzeIndicators(candles:Candle[],riskPct=.5):any {
+ if(candles.length<60)throw new Error("At least 60 closed candles are required");
+ if(!Number.isFinite(riskPct)||riskPct<=0||riskPct>2)throw new Error("risk_pct must be greater than 0 and at most 2");
+ const f=features(candles.slice(-60)),close=f.c;
+ if(f.atr<=0)throw new Error("ATR is zero; this market has no usable price range");
+ const trendUp=f.ema_fast>f.ema_mid&&f.ema_mid>f.ema_slow&&close>f.ema_slow;
+ const trendDown=f.ema_fast<f.ema_mid&&f.ema_mid<f.ema_slow&&close<f.ema_slow;
+ const momentumUp=f.rsi>=50&&f.rsi<=72,momentumDown=f.rsi>=28&&f.rsi<=50;
+ const volumeExpansion=f.average_volume<=0||f.volume>=1.15*f.average_volume;
+ const bullish=close>f.o&&close>f.prev_close,bearish=close<f.o&&close<f.prev_close;
+ const quality=f.efficiency>=.25,volPct=100*f.atr/close;
+ const volatility=volPct>=1.5?"high":volPct<=.15?"low":"normal";
+ const score=(parts:[boolean,number][])=>Math.round(100*parts.reduce((s,p)=>s+(p[0]?p[1]:0),0)/parts.reduce((s,p)=>s+p[1],0));
+ const traderBuy=score([[trendUp,30],[momentumUp,20],[quality,15],[close>f.vwap,15],[volumeExpansion,10],[bullish,10]]);
+ const traderSell=score([[trendDown,30],[momentumDown,20],[quality,15],[close<f.vwap,15],[volumeExpansion,10],[bearish,10]]);
+ const traderSide=traderBuy>=65&&traderBuy>traderSell?1:traderSell>=65&&traderSell>traderBuy?-1:0;
+ const near=Math.abs(close-f.ema_fast)<=.45*f.atr,breakUp=close>f.range_high&&bullish&&volumeExpansion,breakDown=close<f.range_low&&bearish&&volumeExpansion;
+ const scalperBuy=score([[trendUp,25],[momentumUp,20],[near||breakUp,20],[close>f.vwap,15],[bullish,10],[quality,10]]);
+ const scalperSell=score([[trendDown,25],[momentumDown,20],[near||breakDown,20],[close<f.vwap,15],[bearish,10],[quality,10]]);
+ const scalperSide=scalperBuy>=60&&scalperBuy>scalperSell?1:scalperSell>=60&&scalperSell>scalperBuy?-1:0;
+ const support=Math.min(...candles.slice(-20).map(c=>c[3])),resistance=Math.max(...candles.slice(-20).map(c=>c[2]));
+ const stopDistance=1.5*f.atr;
+ const plan=(side:number,value:number)=>!side
+  ?{signal:"wait",score:value,entry:null,stop_loss:null,take_profit_1:null,take_profit_2:null,risk_reward_2:null}
+  :{signal:side>0?"buy":"sell",score:value,entry:Number(close.toFixed(10)),stop_loss:Number((close-side*stopDistance).toFixed(10)),take_profit_1:Number((close+side*stopDistance).toFixed(10)),take_profit_2:Number((close+side*stopDistance*2).toFixed(10)),risk_reward_2:2};
+ const warnings:string[]=[];
+ if(!quality)warnings.push("Low directional efficiency: market may be choppy");
+ if(volatility==="high")warnings.push("Elevated ATR: reduce exposure and expect wider swings");
+ if(volatility==="low")warnings.push("Low ATR: movement may not cover costs");
+ if(close>=resistance-.15*f.atr)warnings.push("Price is near the recent resistance zone");
+ if(close<=support+.15*f.atr)warnings.push("Price is near the recent support zone");
+ if(!warnings.length)warnings.push("No major volatility or range warning detected");
+ return {as_of:candles.at(-1)![0],price:Number(close.toFixed(10)),trend:trendUp?"bullish":trendDown?"bearish":"mixed",
+  trend_quality:Number(f.efficiency.toFixed(3)),momentum:{rsi_14:Number(f.rsi.toFixed(2)),state:f.rsi>55?"bullish":f.rsi<45?"bearish":"neutral"},
+  volatility:{state:volatility,atr_14:Number(f.atr.toFixed(10)),atr_pct:Number(volPct.toFixed(3))},
+  moving_averages:{ema_9:Number(f.ema_fast.toFixed(10)),ema_21:Number(f.ema_mid.toFixed(10)),ema_50:Number(f.ema_slow.toFixed(10))},
+  vwap:Number(f.vwap.toFixed(10)),levels:{support_20:Number(support.toFixed(10)),resistance_20:Number(resistance.toFixed(10))},
+  pro_trader:plan(traderSide,Math.max(traderBuy,traderSell)),pro_scalper:plan(scalperSide,Math.max(scalperBuy,scalperSell)),
+  risk:{risk_per_trade_pct:riskPct,stop_distance_atr:1.5,note:"Illustrative levels only; execution costs, spread, slippage and broker rules are not included."},
+  warnings:[...warnings,"Signals use closed candles only and do not guarantee outcomes.","Wait for confirmation; never treat a score as a probability of profit."]};
+}
