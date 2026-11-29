@@ -97,6 +97,7 @@ const RUNTIME_TOOLS=[
  {type:"function",function:{name:"calculator",description:"Evaluate a bounded arithmetic expression",parameters:{type:"object",properties:{expression:{type:"string"}},required:["expression"]}}},
  {type:"function",function:{name:"current_time",description:"Return the current UTC time",parameters:{type:"object",properties:{}}}},
  {type:"function",function:{name:"file_search",description:"Search the current user's private indexed file attachments",parameters:{type:"object",properties:{query:{type:"string"}},required:["query"]}}},
+ {type:"function",function:{name:"semantic_search",description:"Find semantically relevant passages in the current user's private indexed files using stored embeddings and a bounded similarity scan",parameters:{type:"object",properties:{query:{type:"string"}},required:["query"]}}},
  {type:"function",function:{name:"memory_search",description:"Search the current user's saved memories",parameters:{type:"object",properties:{query:{type:"string"}},required:["query"]}}}
 ];
 async function complete(env:Env,candidates:Candidate[],messages:{role:string;content:string}[],options:{research?:boolean;reasoning?:string;maxTokens?:number;preferred?:Candidate;userId?:string;tools?:boolean}={}) {
@@ -190,7 +191,7 @@ export async function handleAiApi(request:Request,env:Env,user:User,headers:Head
   }
   if(path==="/status"&&method==="GET"){
     const candidates=env.AI_ENABLED==="true"?await userCandidates(env,user.sub):[];
-    return json({enabled:candidates.length>0,provider:candidates[0]?.provider??null,model:candidates[0]?.model??null,streaming:false,reason:candidates.length?null:env.AI_ENABLED==="true"?"Cloudflare Workers AI is unavailable and no external provider credential is configured.":"AI inference is disabled until an administrator enables it.",user_managed_keys:candidates.length>0,max_input_characters:100000,capabilities:{reasoning:true,vision:false,web_search:candidates.some(x=>x.provider==="cloudflare"||x.provider==="openai"&&x.model.startsWith("gpt-6")),function_calling:candidates.some(x=>x.provider==="cloudflare"),file_search:candidates.some(x=>x.provider==="cloudflare"),computer_use:false,code_sandbox:"restricted_arithmetic",mcp:true,skills:true,automatic_memory:!!env.AI,memory:true,multi_agent:true}},200,headers);
+    return json({enabled:candidates.length>0,provider:candidates[0]?.provider??null,model:candidates[0]?.model??null,streaming:false,reason:candidates.length?null:env.AI_ENABLED==="true"?"Cloudflare Workers AI is unavailable and no external provider credential is configured.":"AI inference is disabled until an administrator enables it.",user_managed_keys:candidates.length>0,max_input_characters:100000,capabilities:{reasoning:true,vision:false,web_search:candidates.some(x=>x.provider==="cloudflare"||x.provider==="openai"&&x.model.startsWith("gpt-6")),function_calling:candidates.some(x=>x.provider==="cloudflare"),file_search:candidates.some(x=>x.provider==="cloudflare"),computer_use:false,code_sandbox:"restricted_arithmetic",semantic_search:true,mcp:true,skills:true,automatic_memory:!!env.AI,memory:true,multi_agent:true}},200,headers);
   }
   const credentialMatch=path.match(/^\/credentials\/([0-9a-f-]{36})$/i);
   if(credentialMatch){
