@@ -126,7 +126,7 @@ def _parse_provider_response(provider: str, data: dict) -> tuple[str, dict]:
 
 async def _complete(messages: list[dict[str, str]], db: AsyncSession | None = None,
                    user_id: str | None = None, preferred_provider: str | None = None,
-                   candidate_pool: list[dict] | None = None,
+                   preferred_model: str | None = None, candidate_pool: list[dict] | None = None,
                    timeout_seconds: float | None = None) -> tuple[str, str, dict, str]:
     """Try the user's enabled key pool in default-first order, then server fallback.
 
@@ -156,6 +156,8 @@ async def _complete(messages: list[dict[str, str]], db: AsyncSession | None = No
                            "model": settings.ai_model, "base_url": settings.ai_base_url, "row": None})
     if preferred_provider:
         candidates = [item for item in candidates if item["provider"] == preferred_provider]
+    if preferred_model:
+        candidates = [item for item in candidates if item["model"] == preferred_model]
     if not settings.ai_enabled or not candidates:
         raise HTTPException(status_code=503, detail={
             "code": "AI_PROVIDER_UNAVAILABLE",
