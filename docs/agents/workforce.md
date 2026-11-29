@@ -2,7 +2,7 @@
 
 ## Execution model
 
-Jopearl AI now exposes 38 specialist profiles (the original 16 delivery/frontend specialists plus 22 domain specialists) alongside six general-purpose agents and the orchestrator. All profiles run through the existing authenticated `POST /api/v1/agents/dispatch` endpoint, user-scoped encrypted provider-key vault, request throttling and durable execution ledger.
+Jopearl AI now exposes 38 specialist profiles (the original 16 delivery/frontend specialists plus 22 domain specialists) alongside six general-purpose agents and the orchestrator. The Python/FastAPI backend exposes authenticated `POST /api/v1/agents/dispatch`; the Cloudflare Worker now exposes compatible authenticated dispatch, JP-Alpha and team-dispatch routes backed by its AES-256-GCM D1 provider-key vault and per-user request limits. Execution records are persisted with the backend database; Worker responses also persist assistant messages and token usage.
 
 These are distinct role prompts, not 38 separately trained foundation models or 38 permanently running processes. The selected profile is routed to the user's configured provider/model engines. Teams and JP-Alpha can coordinate multiple profiles; multi-agent execution remains bounded by provider availability, request limits and configured mode.
 

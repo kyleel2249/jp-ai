@@ -13,7 +13,7 @@ This is the free-tier, on-demand Cloudflare Workers backend. The Worker runs onl
 - Android-side Binance candle collection for crypto and perpetuals. While the Auto Trading screen is open, the phone sends newly closed candles to the Worker; no Cloudflare process polls the market.
 - Durable D1 bot state, closed-trade ledger, idempotent candle batches, revision compare-and-swap and mutation-token protection against concurrent stale writes.
 - Firebase owner-scoped access, request limits, body limits, strict input validation, restored-state validation and safety halts.
-- Four D1 migrations; local migrations are applied in CI before tests and remote migrations are applied by the deploy workflow.
+- Five D1 migrations; local migrations are applied in CI before tests and remote migrations are applied by the deploy workflow.
 
 ## Engine behaviour and safety rules
 
@@ -93,3 +93,13 @@ The Android workflow performs dependency audit, Expo compatibility check, TypeSc
 - For crypto spot and perpetual paper bots, when `ORDERBOOK_ENABLED=true`, the latest live order-flow snapshot must agree with the existing closed-candle strategy direction before a new pending entry can be created. Missing/unqualified/conflicting order flow blocks the new entry; existing positions remain managed by the deterministic risk engine. FX, stock and index bots retain their existing candle-only path because this free Binance feed does not provide their venue order books.
 - Standalone analysis is advisory only. It does not place orders. Any qualified paper entry still passes the deterministic PaperEngine sizing, cost, stop, daily-loss and drawdown gates. Absorption/rejection are explicitly heuristic and displayed walls can be cancelled/spoofed.
 - KV namespace binding: `KV_BINDING`. The namespace ID is provisioned separately in Cloudflare and must exist in the same account as the Worker.
+
+
+## JP-Alpha model gateway
+JP-Alpha is the application-level multi-agent orchestrator, not a separately trained foundation model. The Cloudflare Worker exposes authenticated AI, JP-Alpha, agent and memory endpoints. It supports multiple per-user provider credentials encrypted at rest with AES-256-GCM, persistent user-managed memory, provider failover, token usage, bounded specialist delegation, consensus routing across configured engines, and OpenAI Responses API web search for supported GPT-6 models.
+
+The cost-sensitive default preset is Groq (`openai/gpt-oss-20b`). OpenAI defaults to `gpt-6.2-sol`; users can select `gpt-6.2-astra` for premium reasoning. GPT-6.2 Astra API usage is paid; ChatGPT Free access does not provide free API tokens.
+
+AI remains disabled by default. To activate: generate a unique 32-byte random AES key and Base64-encode it; add it as GitHub Actions secret `AI_CREDENTIAL_ENCRYPTION_KEY`; set GitHub Actions variable `AI_ENABLED=true` only when ready; run the Cloudflare deployment workflow; set `EXPO_PUBLIC_API_BASE_URL` to the verified Worker URL; rebuild the APK; then add provider keys in the app. The deployment workflow uploads the secret without printing it and applies migration 0005.
+
+Not yet implemented: arbitrary computer use, MCP, file-search vector stores, audio/video input, image attachments and fine-tuning. JP-Alpha specialists are role prompts executed by a bounded orchestrator, not separately trained models. Keep paper trading locked.

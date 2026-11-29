@@ -9,7 +9,7 @@ Jopearl AI is an independent, Android-first AI ecosystem. It will combine multip
 ## Architecture
 
 - **Android:** React Native, Expo SDK 58 and TypeScript.
-- **API:** Python/FastAPI application foundation plus a Cloudflare Workers TypeScript edge API for Firebase-authenticated conversation persistence and paper trading.
+- **API:** Cloudflare Workers TypeScript edge API for Firebase-authenticated conversations, encrypted multi-provider AI gateway, JP-Alpha orchestration, user memory and paper trading; Python/FastAPI remains the local/alternate backend foundation.
 - **Identity:** Firebase Authentication, verified by the backend.
 - **Data:** PostgreSQL-compatible storage with pgvector where supported; cache is optional.
 - **Hosting policy:** Firebase Spark for identity, GitHub Actions for CI, and only independently verified no-card free hosting/database plans. No paid Google Cloud resources are part of the active design.
@@ -38,7 +38,7 @@ To download on Android:
 
 Artifacts are retained for 30 days. This workflow currently uses the generated Android debug signing key for installable testing. It is **not a production signing identity**. Production signing requires a protected upload keystore and passwords supplied through GitHub Actions secrets; never commit these credentials. The APK is not committed to Git, keeping generated binaries and repeated builds out of repository history.
 
-The Android app provides Firebase sign-in, local-first conversations, optional remote sync, provider credential management and a paper-trading workspace. AI generation and specialist-agent calls require the separate FastAPI AI gateway and configured provider credentials; the Cloudflare Worker currently supplies conversation and trading APIs, not AI inference. The platform is not feature-complete.
+The Android app provides Firebase sign-in, local-first conversations, remote sync, provider credential management, memory controls, JP-Alpha specialist modes and a paper-trading workspace. The Cloudflare Worker now includes the AI gateway and JP-Alpha APIs, but inference is disabled by default until the encryption secret, provider key and enablement flag are configured. The platform is not feature-complete.
 
 ## Backend quick start
 
@@ -64,7 +64,7 @@ Never commit API keys, Firebase service-account files, production environment fi
 
 ## Project status
 
-The backend foundation and CI checks are in place. Firebase Authentication provider enablement, Android sign-in UI, a compliant hosted API/database, provider credentials and production signing still require completion. The GCP Terraform directory is an inactive historical reference and must not be applied under the $0 policy. See [Phase 1](docs/development/phase-1.md) and [free-tier architecture](docs/architecture/free-tier.md).
+The Cloudflare Worker source includes conversation, AI gateway, encrypted provider-key vault, memory and JP-Alpha orchestration. Live deployment of migration 0005, AI secret provisioning, provider key entry, APK rebuild and physical-device testing remain outstanding. Firebase Console Email/Password enablement and production signing still require confirmation. The GCP Terraform directory is an inactive historical reference and must not be applied under the $0 policy. See [Phase 1](docs/development/phase-1.md) and [free-tier architecture](docs/architecture/free-tier.md).
 
 ## Auto trading (paper only)
 

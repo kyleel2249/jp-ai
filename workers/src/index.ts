@@ -1,6 +1,7 @@
 import { handlePaperApi } from "./paper-api";
 import { fetchOrderFlow } from "./orderbook";
 import { handleConversationApi } from "./conversation-api";
+import { handleAiApi, handleJpAlphaApi, handleMemoryApi } from "./ai";
 
 export interface Env {
   DB: D1Database;
@@ -9,6 +10,14 @@ export interface Env {
   PAPER_TRADING_ENABLED?: string;
   ORDERBOOK_ENABLED?: string;
   ALLOWED_ORIGINS?: string;
+  AI_ENABLED?: string;
+  AI_CREDENTIAL_ENCRYPTION_KEY?: string;
+  AI_DEFAULT_PROVIDER?: string;
+  AI_DEFAULT_MODEL?: string;
+  AI_MAX_OUTPUT_TOKENS?: string;
+  OPENAI_API_KEY?: string; GROQ_API_KEY?: string; GEMINI_API_KEY?: string;
+  XAI_API_KEY?: string; ANTHROPIC_API_KEY?: string; DEEPSEEK_API_KEY?: string;
+  MISTRAL_API_KEY?: string; OPENROUTER_API_KEY?: string;
 }
 type Claims = { sub: string; user_id?: string; aud: string; iss: string; exp: number; iat: number; auth_time?: number; email?: string; email_verified?: boolean };
 const MAX_BODY = 64 * 1024;
@@ -23,7 +32,7 @@ function cors(request: Request, env: Env): Headers {
   if (origin && allowed.includes(origin)) {
     h.set("access-control-allow-origin", origin); h.set("vary","Origin");
     h.set("access-control-allow-headers","Authorization, Content-Type, X-Request-ID, Idempotency-Key");
-    h.set("access-control-allow-methods","GET, POST, DELETE, OPTIONS");
+    h.set("access-control-allow-methods","GET, POST, PATCH, DELETE, OPTIONS");
   }
   return h;
 }
@@ -95,16 +104,16 @@ export default {
   if(url.pathname==="/health" && request.method==="GET") return json({status:"ok",service:"jopearl-ai-worker",mode:"on-demand-paper",orderbook:"available"},200,headers);
   if(url.pathname==="/ready" && request.method==="GET") {
     try {
-      const tables = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('rate_limits','event_inbox','audit_log','paper_bots','paper_trades','paper_batches','paper_idempotency','user_profiles','conversations','messages')").all<{name:string}>();
-      if ((tables.results ?? []).length !== 10) return json({status:"not_ready",database:"ok",migrations:"pending"},503,headers);
+      const tables = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('rate_limits','event_inbox','audit_log','paper_bots','paper_trades','paper_batches','paper_idempotency','user_profiles','conversations','messages','provider_credentials','memories','ai_idempotency')").all<{name:string}>();
+      if ((tables.results ?? []).length !== 13) return json({status:"not_ready",database:"ok",migrations:"pending"},503,headers);
       await env.DB.prepare("SELECT 1 FROM paper_bots LIMIT 1").first();
       await env.KV_BINDING.get("__jopearl_healthcheck__");
-      return json({status:"ready",database:"ok",kv:"ok",migrations:"ok",paper_engine:"available",orderbook:"on-demand",execution:"on-demand"},200,headers);
+      return json({status:"ready",database:"ok",kv:"ok",migrations:"ok",paper_engine:"available",orderbook:"on-demand",ai_gateway:"available",ai_enabled:env.AI_ENABLED==="true",execution:"on-demand"},200,headers);
     }
     catch { return json({status:"not_ready",database:"or_kv_unavailable"},503,headers); }
   }
   if(!url.pathname.startsWith("/api/v1/")) return json({detail:"Not found"},404,headers);
-  if(request.method!=="GET" && request.method!=="POST" && request.method!=="DELETE") return json({detail:"Method not allowed"},405,headers);
+  if(request.method!=="GET" && request.method!=="POST" && request.method!=="PATCH" && request.method!=="DELETE") return json({detail:"Method not allowed"},405,headers);
   const requestId=request.headers.get("X-Request-ID")?.slice(0,80)??crypto.randomUUID();
   try {
     const claims=await authenticate(request,env);
@@ -114,6 +123,10 @@ export default {
       retryHeaders.set("retry-after","60");
       return json({detail:"Too many requests"},429,retryHeaders);
     }
+    if(url.pathname==="/api/v1/ai" || url.pathname.startsWith("/api/v1/ai/")) return await handleAiApi(request,env,claims,headers);
+    if(url.pathname==="/api/v1/memory" || url.pathname.startsWith("/api/v1/memory/")) return await handleMemoryApi(request,env,claims,headers);
+    if(url.pathname==="/api/v1/jp-alpha" || url.pathname.startsWith("/api/v1/jp-alpha/")) return await handleJpAlphaApi(request,env,claims,headers);
+    if(url.pathname==="/api/v1/agents/dispatch" || url.pathname==="/api/v1/agents/orchestrate" || url.pathname==="/api/v1/agents/team-dispatch") return await handleJpAlphaApi(request,env,claims,headers);
     if(url.pathname==="/api/v1/conversations" || url.pathname.startsWith("/api/v1/conversations/")) {
       return await handleConversationApi(request, env, claims, headers);
     }
@@ -156,6 +169,19 @@ export default {
     if(message==="identity_unavailable") return json({detail:"Identity verification temporarily unavailable"},503,headers);
     if(message==="body_too_large") return json({detail:"Request body too large"},413,headers);
     if(message==="market_unavailable") return json({detail:"Market data is temporarily unavailable"},503,headers);
+    if(e && typeof e==="object" && "status" in e) {
+      const status=Number((e as {status:unknown}).status);
+      if([429,502,503,504].includes(status)) {
+        const messages:Record<string,string>={
+          AI_DISABLED:"AI inference is disabled by the deployment configuration.",
+          AI_PROVIDER_UNAVAILABLE:"No usable provider key is configured for this account.",
+          AI_PROVIDER_RATE_LIMITED:"All configured model providers are rate-limited.",
+          AI_PROVIDER_TIMEOUT:"The configured model providers timed out.",
+          AI_PROVIDER_ERROR:"No configured model provider could complete the request.",
+        };
+        return json({detail:{code:message||"AI_PROVIDER_ERROR",message:messages[message]??"The AI service could not complete the request."}},status,headers);
+      }
+    }
     if(e instanceof SyntaxError) return json({detail:"Invalid JSON"},400,headers);
     return json({detail:"Internal server error",request_id:requestId},500,headers);
   }

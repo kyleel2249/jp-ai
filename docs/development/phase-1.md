@@ -29,13 +29,13 @@
 - Run and pass Android CI, backend CI, infrastructure policy CI, Cloudflare Worker checks and Android APK workflow against the audited commit.
 - Inspect the final APK artifact and verify launcher/splash resources, Firebase app configuration and packaged JavaScript bundle.
 - Install and test the APK on a physical Android device, including registration, login, password reset, session persistence and logout.
-- Complete redeployment and readiness verification after migration 0004, then set `EXPO_PUBLIC_API_BASE_URL` to the verified Worker URL and rebuild the APK. Do not point the app at the Worker until `/ready` returns 200.
+- Complete redeployment and readiness verification after migration 0005, then set `EXPO_PUBLIC_API_BASE_URL` to the verified Worker URL and rebuild the APK. Do not point the app at the Worker until `/ready` returns 200.
 - Add verified-email enforcement and a stronger revocation strategy before production use. The current backend baseline verifies Firebase signatures and claims but has revocation checks disabled because no privileged Firebase credentials are configured.
 - Configure production upload signing only when a protected signing-key process is available.
 
 ## Explicitly outside Phase 1
-- Model gateway/provider integrations, hosted inference, agent runtime, memory retrieval, tools, multimodal workflows and advanced user workspace.
-- These are Phase 2+ capabilities. The Cloudflare Worker supplies conversation and trading APIs, not AI inference endpoints.
+- AI model gateway, encrypted multi-provider credentials, JP-Alpha specialist orchestration, web-search routing for supported GPT-6 models, persistent user-managed memory and token usage are implemented in the Cloudflare Worker. Inference remains disabled by default until the encryption secret and AI_ENABLED flag are configured.
+- Advanced computer use, MCP, vector file search, audio/video/image attachment pipelines and fine-tuning remain later-phase integrations.
 
 ## Free-tier and deployment policy
 - Keep Firebase on Spark and use Email/Password only initially. Never enable phone/SMS.
