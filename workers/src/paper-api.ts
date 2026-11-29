@@ -52,13 +52,15 @@ export async function handlePaperApi(request:Request,env:Env,user:User,headers:H
   if(path==="/backtest"&&method==="POST"){
    if(await limited(env,"backtest:"+uid,6))return response(429,{detail:"Too many backtests; try again shortly"},headers);
    const body=await bodyJson(request);let cfg:BotConfig,inst:any;
+   const intervalName=body.interval??"1m";
+   if(!Object.prototype.hasOwnProperty.call(INTERVALS,intervalName))throw new InputError("Unsupported backtest interval");
    try{cfg=validateConfig(body.config??{});inst=makeInstrument(body.symbol,body.asset_class as AssetClass,body.cost_overrides??{});}catch(e){throw new InputError(e instanceof Error?e.message:"Invalid market settings");}
    const limit=body.limit??500;if(!Number.isInteger(limit)||limit<200||limit>600)throw new InputError("Backtest limit must be between 200 and 600 candles");
    let candles:Candle[],source:string;
    if(body.candles!==undefined){candles=parseBatch({candles:body.candles});if(candles.length>600)throw new InputError("Backtest is limited to 600 candles");source="supplied";}
    else{candles=await fetchMarketCandles(inst,body.interval??"1m",limit);source="binance";}
    if(candles.length<120)throw new InputError("At least 120 closed candles are required for a backtest");
-   const result=body.walk_forward===true?runWalkForward(inst,cfg,INTERVALS[body.interval??"1m"],candles):runBacktest(inst,cfg,INTERVALS[body.interval??"1m"],candles);
+   const result=body.walk_forward===true?runWalkForward(inst,cfg,INTERVALS[intervalName],candles):runBacktest(inst,cfg,INTERVALS[intervalName],candles);
    return response(200,{...result,data:{source,candles:candles.length,from:candles[0][0],to:candles.at(-1)![0]},costs:inst},headers);
   }
   if(path==="/indicators/analyze"&&method==="POST"){
@@ -236,7 +238,7 @@ function runWalkForward(inst:any,cfg:BotConfig,interval:number,candles:Candle[])
  if(block<120)throw new InputError("Walk-forward needs at least 480 candles");
  const grid=[[1,1.2],[1.5,1.6],[2.2,2.4]],results:any[]=[];
  for(let index=0;index<folds;index++){
-  const train=candles.slice(index*block,(index+1)*block),test=candles.slice((index+1)*block,(index+2)*block);
+  const train=candles.slice(0,(index+1)*block),test=candles.slice((index+1)*block,(index+2)*block);
   let best=[cfg.stop_atr,cfg.target_r],bestScore=-Infinity;
   for(const [stop,target] of grid){const trial=validateConfig({...cfg,stop_atr:stop,target_r:target}),score=runBacktest(inst,trial,interval,train,[],false).summary;
    const value=score.trades<5?-Infinity:score.return_pct-.5*score.max_drawdown_pct;

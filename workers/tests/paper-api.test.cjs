@@ -125,6 +125,7 @@ test("backtest, walk-forward and multi-timeframe indicator APIs return bounded r
  global.fetch=async url=>{const u=new URL(String(url)),limit=Number(u.searchParams.get("limit")||500),interval=u.searchParams.get("interval")||"1m";return new Response(JSON.stringify(marketRows(limit,interval)));};
  const body={symbol:"BTCUSDT",asset_class:"perpetual",interval:"1m",config:{leverage:5}};
  try{
+  let invalid=await call(db,"u","/backtest","POST",{...body,interval:"1h",candles:Array.from({length:120},(_,i)=>[T0+i*60,100,101,99,100,10])});assert.equal(invalid.status,422);
   let r=await call(db,"u","/backtest","POST",{...body,limit:500});assert.equal(r.status,200);const bt=await r.json();assert.equal(bt.data.candles,500);assert.ok(bt.summary);assert.ok("fees_paid" in bt);
   r=await call(db,"u","/backtest","POST",{...body,limit:500,walk_forward:true});assert.equal(r.status,200);const wf=await r.json();assert.equal(wf.folds.length,3);assert.ok("average_out_of_sample_return_pct" in wf);
   r=await call(db,"u","/indicators/analyze","POST",{...body,risk_pct:.5});assert.equal(r.status,200);const report=await r.json();assert.equal(report.market.source,"binance");assert.equal(report.multi_timeframe.available_timeframes,3);assert.ok(report.pro_trader);assert.ok(report.pro_scalper);
