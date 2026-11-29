@@ -83,7 +83,7 @@ def provider_status() -> dict:
 
 
 def _parse_provider_response(provider: str, data: dict) -> tuple[str, dict]:
-    """Normalize Chat Completions and xAI Responses API payloads."""
+    """Normalize Chat Completions, xAI Responses and Anthropic Messages payloads."""
     if provider == "xai":
         content = data.get("output_text")
         if not isinstance(content, str) or not content.strip():
@@ -101,6 +101,16 @@ def _parse_provider_response(provider: str, data: dict) -> tuple[str, dict]:
             "completion_tokens": int(usage_data.get("output_tokens") or 0),
             "total_tokens": int(usage_data.get("total_tokens") or 0),
         }
+    elif provider == "anthropic":
+        content = "\n".join(
+            part["text"] for part in data.get("content", [])
+            if part.get("type") == "text" and isinstance(part.get("text"), str)
+        )
+        usage_data = data.get("usage") or {}
+        prompt_tokens = int(usage_data.get("input_tokens") or 0)
+        completion_tokens = int(usage_data.get("output_tokens") or 0)
+        usage = {"prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens,
+                 "total_tokens": int(usage_data.get("total_tokens") or prompt_tokens + completion_tokens)}
     else:
         content = data["choices"][0]["message"]["content"]
         usage_data = data.get("usage") or {}
@@ -147,14 +157,26 @@ async def _complete(messages: list[dict[str, str]], db: AsyncSession | None = No
         })
     last_status = 0
     for candidate in candidates:
-        is_xai = candidate["provider"] == "xai"
-        endpoint = candidate["base_url"].rstrip("/") + ("/responses" if is_xai else "/chat/completions")
-        headers = {"Authorization": f"Bearer {candidate['key']}", "Content-Type": "application/json"}
-        payload = ({"model": candidate["model"], "input": messages,
-                    "max_output_tokens": settings.ai_max_output_tokens, "store": False}
-                   if is_xai else
-                   {"model": candidate["model"], "messages": messages, "temperature": 0.4,
-                    "max_tokens": settings.ai_max_output_tokens, "stream": False})
+        provider = candidate["provider"]
+        is_xai = provider == "xai"
+        is_anthropic = provider == "anthropic"
+        endpoint = candidate["base_url"].rstrip("/") + (
+            "/responses" if is_xai else "/messages" if is_anthropic else "/chat/completions"
+        )
+        headers = ({"x-api-key": candidate["key"], "anthropic-version": "2023-06-01",
+                    "Content-Type": "application/json"} if is_anthropic else
+                   {"Authorization": f"Bearer {candidate['key']}", "Content-Type": "application/json"})
+        if is_xai:
+            payload = {"model": candidate["model"], "input": messages,
+                       "max_output_tokens": settings.ai_max_output_tokens, "store": False}
+        elif is_anthropic:
+            system_prompt = "\n\n".join(item["content"] for item in messages if item["role"] == "system")
+            anthropic_messages = [item for item in messages if item["role"] in {"user", "assistant"}]
+            payload = {"model": candidate["model"], "system": system_prompt,
+                       "messages": anthropic_messages, "max_tokens": settings.ai_max_output_tokens}
+        else:
+            payload = {"model": candidate["model"], "messages": messages, "temperature": 0.4,
+                       "max_tokens": settings.ai_max_output_tokens, "stream": False}
         try:
             async with httpx.AsyncClient(timeout=httpx.Timeout(45.0, connect=8.0)) as client:
                 response = await client.post(endpoint, headers=headers, json=payload)
