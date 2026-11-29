@@ -80,7 +80,8 @@ export type BacktestResult = {
   data: { source: string; candles: number };
 };
 export type Trade = { id: string; side: string; net_pnl: number; r_multiple: number; reason: string; closed_at: number };
-export type TradingOptions = { automatic_data_enabled: boolean };
+export type TradingOptions = { automatic_data_enabled: boolean; mobile_market_feed_enabled: boolean; paper_trading_enabled: boolean };
+export type Candle = [number,number,number,number,number,number];
 export type IndicatorPlan = {
   signal: "buy" | "sell" | "wait"; score: number; entry: number | null;
   stop_loss: number | null; take_profit_1: number | null; take_profit_2: number | null;
@@ -153,6 +154,7 @@ export const tradingApi = {
   create: (t: string, body: MarketPayload & { name: string; feed: Bot["feed"] }, key: string) =>
     call<Bot>(t, "/bots", body, { headers: { "Idempotency-Key": key } }),
   start: (t: string, id: string, resetHalt = false) => call<Bot>(t, `${botPath(id)}/start${resetHalt ? "?reset_halt=true" : ""}`, {}),
+  candles: (t: string, id: string, batchId: string, candles: Candle[], warmup = false) => call<{ processed: number; bot: Bot }>(t, `${botPath(id)}/candles`, { batch_id: batchId, candles, warmup }),
   stop: (t: string, id: string) => call<Bot>(t, `${botPath(id)}/stop`, {}),
   remove: (t: string, id: string) => call<void>(t, botPath(id), undefined, { method: "DELETE" }),
   kill: (t: string) => call<{ stopped: number }>(t, "/kill", {}),
