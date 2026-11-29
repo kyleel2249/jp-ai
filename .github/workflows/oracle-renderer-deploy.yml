@@ -42,7 +42,7 @@ jobs:
           OCI_GHCR_TOKEN: ${{ secrets.OCI_GHCR_TOKEN }}
           GHCR_USER: ${{ github.repository_owner }}
         run: |
-          printf '%s' "$OCI_RENDERER_ENV" | ssh "$OCI_USER@$OCI_HOST" 'sudo install -m 600 /dev/stdin /opt/jopearl-media-renderer/infra/oracle/.env'
+          printf '%s' "$OCI_RENDERER_ENV" | ssh "$OCI_USER@$OCI_HOST" 'sudo install -o "$USER" -g "$USER" -m 600 /dev/stdin /opt/jopearl-media-renderer/infra/oracle/.env'
           printf '%s' "$OCI_GHCR_TOKEN" | ssh "$OCI_USER@$OCI_HOST" "docker login ghcr.io -u '$GHCR_USER' --password-stdin"
           ssh "$OCI_USER@$OCI_HOST" 'cd /opt/jopearl-media-renderer/infra/oracle && docker compose pull && docker compose up -d && docker compose ps'
       - name: Verify renderer and browser HTTPS health
