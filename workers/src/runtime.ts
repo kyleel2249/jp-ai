@@ -53,9 +53,29 @@ export async function executeRuntimeTool(env:Env,user:string,name:string,args:an
 
 function decode64(s:string){if(!/^[A-Za-z0-9+/]*={0,2}$/.test(s)||s.length>8*1024*1024)throw Error("invalid_base64");const x=atob(s);return Uint8Array.from(x,ch=>ch.charCodeAt(0))}
 function splitChunks(value:string){const words=value.split(/\s+/),out:string[]=[];let part="";for(const word of words){if((part+" "+word).length>2200){if(part)out.push(part);part=word}else part+=(part?" ":"")+word}if(part)out.push(part);return out.slice(0,200)}
-async function runIsolatedCode(env:Env,user:string,language:string,source:string){
+async function loadSandboxFiles(env:Env,user:string,fileIds:unknown){
+ if(fileIds===undefined||fileIds===null)return [] as Array<{name:string;content:string}>;
+ if(!Array.isArray(fileIds)||fileIds.length>3)throw Error("sandbox_file_limit");
+ const mounted:Array<{name:string;content:string}>=[];let total=0;const names=new Set<string>();
+ for(const rawId of fileIds){
+  const fileId=String(rawId||"");if(!/^[0-9a-f-]{36}$/i.test(fileId))throw Error("invalid_sandbox_file_id");
+  const row=await env.DB.prepare("SELECT id,filename,mime_type,size_bytes FROM file_assets WHERE id=? AND user_id=?").bind(fileId,user).first<any>();
+  if(!row)throw Error("sandbox_file_not_found");
+  const chunks=await env.DB.prepare("SELECT content FROM knowledge_chunks WHERE user_id=? AND file_id=? ORDER BY chunk_index ASC LIMIT 40").bind(user,fileId).all<any>();
+  const content=(chunks.results||[]).map((x:any)=>String(x.content||"")).join("\n");
+  if(!content)throw Error("sandbox_file_not_indexed");
+  const bytes=new TextEncoder().encode(content).length;if(bytes>262144||total+bytes>524288)throw Error("sandbox_file_size_limit");
+  total+=bytes;
+  let name=String(row.filename||"attachment.txt").replace(/[^a-zA-Z0-9._-]/g,"_").slice(0,100)||"attachment.txt";
+  if(names.has(name))name=String(mounted.length+1)+"_"+name;names.add(name);
+  mounted.push({name,content});
+ }
+ return mounted;
+}
+async function runIsolatedCode(env:Env,user:string,language:string,source:string,fileIds:unknown=[]){
  const lang=language.toLowerCase();if(!["javascript","js","python","py"].includes(lang))throw Error("unsupported_language");
  if(!source.trim())throw Error("empty_code");if(source.length>15000)throw Error("code_size_limit");
+ const mountedFiles=await loadSandboxFiles(env,user,fileIds);
  if(!env.BROWSER)throw Error("sandbox_unavailable");
  const python=lang==="python"||lang==="py";
  const browser=await puppeteer.launch(env.BROWSER,{guardrails:{allowedDomains:python?["cdn.jsdelivr.net"]:[]}});
