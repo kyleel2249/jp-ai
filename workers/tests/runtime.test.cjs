@@ -207,3 +207,11 @@ test("sandbox execute API rejects oversized source without truncating it",async(
  const result=await response.json();
  assert.equal(result.detail,"code_size_limit");
 });
+
+test("MCP approval listing expires stale requests before returning pending actions",async()=>{
+ const statements=[];
+ const database={prepare(sql){return {bind(...args){this.args=args;return this;},async run(){statements.push(sql);return {success:true,meta:{changes:1}};},async all(){return {results:[]};}}}};
+ const response=await handleRuntimeApi(new Request("https://worker.test/api/v1/runtime/mcp/approvals"),{DB:database},{sub:"user-a"},new Headers());
+ assert.equal(response.status,200);
+ assert.ok(statements.some(sql=>sql.includes("status='expired'")&&sql.includes("expires_at<=")));
+});
