@@ -237,6 +237,11 @@ export async function setRuntimeSkill(token:string,id:string,enabled:boolean){re
 export async function getRuntimeStatus(token:string){return request(token,"/runtime/status");}
 export async function createMcpConnection(token:string,data:{name:string;server_url:string;bearer_token?:string}){return request(token,"/runtime/mcp",{method:"POST",body:JSON.stringify(data)});}
 export async function listMcpConnections(token:string){const r=await request<{items:any[]}>(token,"/runtime/mcp");return r?.items??[];}
+export async function discoverMcpOAuth(token:string,id:string){return request<any>(token,"/runtime/mcp/"+encodeURIComponent(id)+"/trust/discover",{method:"POST",body:"{}"},30000);}
+export async function trustMcpOAuth(token:string,id:string,scopes:string[]){return request<any>(token,"/runtime/mcp/"+encodeURIComponent(id)+"/trust",{method:"POST",body:JSON.stringify({approved:true,scopes})},30000);}
+export async function startMcpOAuth(token:string,id:string,data:{client_id:string;client_secret?:string;redirect_uri:string;scopes:string[]}){return request<{authorization_url:string;expires_at:string;pkce:string}>(token,"/runtime/mcp/"+encodeURIComponent(id)+"/oauth/start",{method:"POST",body:JSON.stringify(data)},30000);}
+export async function completeMcpOAuth(token:string,id:string,state:string,code:string){return request<any>(token,"/runtime/mcp/"+encodeURIComponent(id)+"/oauth/callback",{method:"POST",body:JSON.stringify({state,code})},30000);}
+export async function revokeMcpOAuth(token:string,id:string){return request<any>(token,"/runtime/mcp/"+encodeURIComponent(id)+"/oauth/revoke",{method:"POST",body:"{}"},30000);}
 export type McpApproval={id:string;connection_id:string;tool_name:string;arguments:Record<string,unknown>;status:string;requested_at:string;expires_at:string};
 export async function listMcpApprovals(token:string){const r=await request<{items:McpApproval[]}>(token,"/runtime/mcp/approvals");return r?.items??[];}
 export async function decideMcpApproval(token:string,id:string,decision:"approve"|"deny"){return request(token,"/runtime/mcp/approvals/"+encodeURIComponent(id),{method:"POST",body:JSON.stringify({decision})},60000);}
