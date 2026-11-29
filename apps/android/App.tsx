@@ -4,7 +4,7 @@ import {
   SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TextInput, View,
 } from "react-native";
 import { onAuthStateChanged, signIn, signUp, resetPassword, logOut, type SessionUser } from "./src/auth";
-import { listRemoteConversations, createRemoteConversation, appendRemoteMessage, deleteRemoteConversation } from "./src/api";
+import { listRemoteConversations, getRemoteConversation, createRemoteConversation, appendRemoteMessage, deleteRemoteConversation } from "./src/api";
 import { loadConversations, saveConversations, type LocalConversation, type LocalMessage } from "./src/storage";
 
 type Screen = "auth" | "home" | "chat";
@@ -93,7 +93,18 @@ export default function App() {
     requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
   };
 
-  const openConversation = (id: string) => { setActiveId(id); setScreen("chat"); };
+  const openConversation = async (id: string) => {
+    setActiveId(id); setScreen("chat");
+    if (!user || id.startsWith("local-")) return;
+    try {
+      const remote = await getRemoteConversation(await user.getIdToken(), id);
+      if (!remote) return;
+      const messages: LocalMessage[] = remote.messages.map(m => ({
+        id: m.id, role: "user", content: m.content, createdAt: m.created_at,
+      }));
+      setConversations(prev => prev.map(c => c.id === id ? { ...c, title: remote.title, updatedAt: remote.updated_at, messages } : c));
+    } catch { /* Keep the locally cached conversation visible when offline. */ }
+  };
   const removeConversation = (id: string) => {
     Alert.alert("Delete conversation?", "This removes the conversation from this device and, when connected, the server.", [
       { text: "Cancel", style: "cancel" },
