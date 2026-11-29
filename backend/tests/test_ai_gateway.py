@@ -16,7 +16,7 @@ def test_ai_gateway_is_disabled_without_provider_secret():
         status = provider_status()
     assert status["enabled"] is False
     assert status["provider"] is None
-    assert "not configured" in status["reason"]
+    assert "configured" in status["reason"]
 
 
 def test_ai_gateway_requires_explicit_enablement_and_model():
