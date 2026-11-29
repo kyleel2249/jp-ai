@@ -92,6 +92,7 @@ async function complete(env:Env,candidates:Candidate[],messages:{role:string;con
   const pool=options.preferred?[options.preferred,...candidates.filter(x=>x!==options.preferred)]:candidates;
   if(!pool.length)throw Object.assign(new Error("AI_PROVIDER_UNAVAILABLE"),{status:503});
   let last=502;
+  const outputLimit=Math.min(8192,Math.max(128,options.maxTokens ?? (Number(env.AI_MAX_OUTPUT_TOKENS)||1200)));
   for(const c of pool){
     const isOpenAI=c.provider==="openai";
     const isAnthropic=c.provider==="anthropic";
@@ -99,13 +100,13 @@ async function complete(env:Env,candidates:Candidate[],messages:{role:string;con
     const headers:Record<string,string>=isAnthropic?{"x-api-key":c.key,"anthropic-version":"2023-06-01","content-type":"application/json"}:{"authorization":"Bearer "+c.key,"content-type":"application/json"};
     let payload:any;
     if(isOpenAI){
-      payload={model:c.model,input:messages.map(m=>({role:m.role,content:m.content})),max_output_tokens:Math.min(8192,Math.max(128,options.maxTokens ?? (Number(env.AI_MAX_OUTPUT_TOKENS)||1200))),store:false};
+      payload={model:c.model,input:messages.map(m=>({role:m.role,content:m.content})),max_output_tokens:outputLimit,store:false};
       if(c.model.startsWith("gpt-6"))payload.reasoning={effort:options.reasoning??(c.model.includes("astra")?"high":"medium")};
       if(options.research&&c.model.startsWith("gpt-6"))payload.tools=[{type:"web_search"}];
     } else if(isAnthropic) {
-      payload={model:c.model,system:messages.filter(m=>m.role==="system").map(m=>m.content).join("\n\n"),messages:messages.filter(m=>m.role!=="system").map(m=>({role:m.role,content:m.content})),max_tokens:Math.min(8192,options.maxTokens??1200)};
+      payload={model:c.model,system:messages.filter(m=>m.role==="system").map(m=>m.content).join("\n\n"),messages:messages.filter(m=>m.role!=="system").map(m=>({role:m.role,content:m.content})),max_tokens:outputLimit};
     } else {
-      payload={model:c.model,messages, max_tokens:Math.min(8192,options.maxTokens??1200),stream:false};
+      payload={model:c.model,messages, max_tokens:outputLimit,stream:false};
     }
     try{
       const response=await fetch(endpoint,{method:"POST",headers,body:JSON.stringify(payload),signal:AbortSignal.timeout(90000)});
