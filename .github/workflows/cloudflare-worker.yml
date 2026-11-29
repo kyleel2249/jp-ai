@@ -22,4 +22,5 @@ jobs:
           node-version: 22
       - run: npm install --package-lock-only
       - run: npm ci
+      - run: npm run db:local
       - run: npm run typecheck
