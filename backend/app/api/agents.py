@@ -326,7 +326,7 @@ async def dispatch_team(payload: TeamDispatch, user: CurrentUser, db: Database) 
         execution.finished_at = datetime.now(UTC)
         execution.error_code = "AI_TEAM_EXECUTION_FAILED"
         await db.commit()
-        raise exc
+        raise
     except (SQLAlchemyError, RuntimeError, ValueError, TypeError):
         execution.status = "failed"
         execution.finished_at = datetime.now(UTC)
