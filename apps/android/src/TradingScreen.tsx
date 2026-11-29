@@ -3,7 +3,7 @@ import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, St
 import { apiConfigured } from "./api";
 import {
   ASSET_CLASSES, DEFAULT_FORM, INTERVALS, STRATEGIES, SYMBOLS, backtestLines, botState, buildMarket,
-  hasAutomaticData, tradingApi, tradingError, type Bot, type BotForm, type Trade,
+  hasAutomaticData, tradingApi, tradingError, type Bot, type BotForm, type Trade, type IndicatorReport,
 } from "./trading";
 
 type Props = { visible: boolean; getToken: () => Promise<string>; onClose: () => void };
@@ -26,7 +26,7 @@ export default function TradingScreen({ visible, getToken, onClose }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [report, setReport] = useState<string[]>([]);
+  const [report, setReport] = useState<string[]>([]);\n  const [indicators, setIndicators] = useState<IndicatorReport | null>(null);
   const [history, setHistory] = useState<{ id: string; items: Trade[] } | null>(null);
   const [automatic, setAutomatic] = useState(true);
   // Reused until a create succeeds, so a retry cannot make a second bot.
@@ -57,7 +57,7 @@ export default function TradingScreen({ visible, getToken, onClose }: Props) {
     catch (problem) { setError(tradingError(problem)); }
     finally { setBusy(false); }
   };
-  const set = (changes: Partial<BotForm>) => { setForm(previous => ({ ...previous, ...changes })); setReport([]); };
+  const set = (changes: Partial<BotForm>) => { setForm(previous => ({ ...previous, ...changes })); setReport([]); setIndicators(null); };
 
   const create = () => {
     const market = buildMarket(form);
@@ -77,7 +77,7 @@ export default function TradingScreen({ visible, getToken, onClose }: Props) {
     setReport([]);
     void act(async token => setReport(backtestLines(await tradingApi.backtest(token, { ...market.payload, walk_forward: walkForward }))));
   };
-  const kill = () => void act(async token => {
+  const analyze = () => {\n    const market = buildMarket(form);\n    if ("error" in market) { setError(market.error); return; }\n    setIndicators(null);\n    void act(async token => setIndicators(await tradingApi.analyze(token, { ...market.payload, risk_pct: Number(form.risk) })));\n  };\n  const kill = () => void act(async token => {
     const { stopped } = await tradingApi.kill(token);
     setNotice(stopped ? `Emergency stop complete: ${stopped} bot(s) stopped and positions closed.` : "No running bots or open positions.");
   });
@@ -136,13 +136,13 @@ export default function TradingScreen({ visible, getToken, onClose }: Props) {
             <Field numeric label="Maximum drawdown % (1–30)" value={form.drawdown} onChange={drawdown => set({ drawdown })} />
             <Field numeric label="Leverage (capped by market)" value={form.leverage} onChange={leverage => set({ leverage })} />
             <View style={s.row}>
-              <Button label="Backtest" disabled={busy || !canTest} onPress={() => test(false)} />
+              <Button label="Analyze Pro indicators" disabled={busy || !canTest} onPress={analyze} />\n              <Button label="Backtest" disabled={busy || !canTest} onPress={() => test(false)} />
               <Button label="Walk-forward test" disabled={busy || !canTest} onPress={() => test(true)} />
               <Button label="Create bot" tone="primary" disabled={busy} onPress={create} />
             </View>
             {!canTest && <Text style={s.muted}>Forex, stock and index data is not connected yet. Backtest and run these through the API with your own candles.</Text>}
             {busy && <Text style={s.muted}>Working…</Text>}
-            {report.length > 0 && <View style={s.card}><Text style={s.cardTitle}>Test report</Text>{report.map(line => <Text key={line} style={s.value}>{line}</Text>)}</View>}
+            {report.length > 0 && <View style={s.card}><Text style={s.cardTitle}>Test report</Text>{report.map(line => <Text key={line} style={s.value}>{line}</Text>)}</View>}\n            {indicators && <View style={s.card}>\n              <Text style={s.cardTitle}>Pro Trader + Pro Scalper · {indicators.market.symbol}</Text>\n              <Text style={s.value}>Trend: {indicators.trend} · RSI: {indicators.momentum.rsi_14} · Volatility: {indicators.volatility.state} ({indicators.volatility.atr_pct}% ATR)</Text>\n              <Text style={s.value}>EMA 9 / 21 / 50: {indicators.moving_averages.ema_9} / {indicators.moving_averages.ema_21} / {indicators.moving_averages.ema_50}</Text>\n              <Text style={s.value}>VWAP: {indicators.vwap} · Support: {indicators.levels.support_20} · Resistance: {indicators.levels.resistance_20}</Text>\n              <Text style={s.cardTitle}>Pro Trader: {indicators.pro_trader.signal.toUpperCase()} · score {indicators.pro_trader.score}/100</Text>\n              <Text style={s.value}>{indicators.pro_trader.entry === null ? "No qualified setup. Wait for confirmation." : `Entry ${indicators.pro_trader.entry} · SL ${indicators.pro_trader.stop_loss} · TP1 ${indicators.pro_trader.take_profit_1} · TP2 ${indicators.pro_trader.take_profit_2}`}</Text>\n              <Text style={s.cardTitle}>Pro Scalper: {indicators.pro_scalper.signal.toUpperCase()} · score {indicators.pro_scalper.score}/100</Text>\n              <Text style={s.value}>{indicators.pro_scalper.entry === null ? "No qualified setup. Wait for confirmation." : `Entry ${indicators.pro_scalper.entry} · SL ${indicators.pro_scalper.stop_loss} · TP1 ${indicators.pro_scalper.take_profit_1} · TP2 ${indicators.pro_scalper.take_profit_2}`}</Text>\n              {indicators.warnings.map((warning, index) => <Text key={index} style={s.muted}>• {warning}</Text>)}\n            </View>}
           </>}
         </ScrollView>
       </KeyboardAvoidingView>
