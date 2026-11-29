@@ -1,3 +1,5 @@
+import { handlePaperApi } from "./paper-api";
+
 export interface Env {
   DB: D1Database;
   FIREBASE_PROJECT_ID: string;
@@ -84,7 +86,12 @@ export default {
   const url=new URL(request.url);
   if(url.pathname==="/health" && request.method==="GET") return json({status:"ok",service:"jopearl-ai-worker",mode:"on-demand-paper"},200,headers);
   if(url.pathname==="/ready" && request.method==="GET") {
-    try { await env.DB.prepare("SELECT 1").first(); return json({status:"ready",database:"ok",migrations:"managed-by-d1"},200,headers); }
+    try {
+      const tables = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('rate_limits','event_inbox','audit_log','paper_bots','paper_trades','paper_batches','paper_idempotency')").all<{name:string}>();
+      if ((tables.results ?? []).length !== 7) return json({status:"not_ready",database:"ok",migrations:"pending"},503,headers);
+      await env.DB.prepare("SELECT 1 FROM paper_bots LIMIT 1").first();
+      return json({status:"ready",database:"ok",migrations:"ok",paper_engine:"available",execution:"on-demand"},200,headers);
+    }
     catch { return json({status:"not_ready",database:"unavailable"},503,headers); }
   }
   if(!url.pathname.startsWith("/api/v1/")) return json({detail:"Not found"},404,headers);
@@ -97,6 +104,9 @@ export default {
       const retryHeaders = new Headers(headers);
       retryHeaders.set("retry-after","60");
       return json({detail:"Too many requests"},429,retryHeaders);
+    }
+    if(url.pathname.startsWith("/api/v1/trading/") || url.pathname==="/api/v1/trading") {
+      return await handlePaperApi(request, env, claims, headers);
     }
     if(url.pathname==="/api/v1/auth/me" && request.method==="GET")
       return json({uid:claims.sub,email:claims.email??null,email_verified:claims.email_verified??false},200,headers);
