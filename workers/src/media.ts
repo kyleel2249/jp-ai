@@ -12,6 +12,13 @@ async function reserve(env:Env,user:string,kind:"images"|"speech_chars",amount:n
  await env.DB.prepare("INSERT INTO media_usage_daily(user_id,usage_date,"+kind+",updated_at) VALUES(?,?,?,?) ON CONFLICT(user_id,usage_date) DO UPDATE SET "+kind+"="+kind+"+excluded."+kind+",updated_at=excluded.updated_at").bind(user,d,amount,t).run();
  await env.DB.prepare("INSERT INTO media_global_usage_daily(usage_date,"+kind+",updated_at) VALUES(?,?,?) ON CONFLICT(usage_date) DO UPDATE SET "+kind+"="+kind+"+excluded."+kind+",updated_at=excluded.updated_at").bind(d,amount,t).run();
 }
+async function reserveVideo(env:Env,user:string){
+ const d=day(),t=stamp(),u=await env.DB.prepare("INSERT INTO media_usage_daily(user_id,usage_date,videos,updated_at) VALUES(?,?,1,?) ON CONFLICT(user_id,usage_date) DO UPDATE SET videos=videos+1,updated_at=excluded.updated_at RETURNING videos").bind(user,d,t).first<any>();
+ if(Number(u?.videos||0)>1){await env.DB.prepare("UPDATE media_usage_daily SET videos=MAX(0,videos-1),updated_at=? WHERE user_id=? AND usage_date=?").bind(t,user,d).run();throw Object.assign(new Error("user_video_daily_limit"),{status:429});}
+ const g=await env.DB.prepare("INSERT INTO media_global_usage_daily(usage_date,videos,updated_at) VALUES(?,1,?) ON CONFLICT(usage_date) DO UPDATE SET videos=videos+1,updated_at=excluded.updated_at RETURNING videos").bind(d,t).first<any>();
+ if(Number(g?.videos||0)>3){await env.DB.prepare("UPDATE media_global_usage_daily SET videos=MAX(0,videos-1),updated_at=? WHERE usage_date=?").bind(t,d).run();await env.DB.prepare("UPDATE media_usage_daily SET videos=MAX(0,videos-1),updated_at=? WHERE user_id=? AND usage_date=?").bind(t,user,d).run();throw Object.assign(new Error("global_video_daily_limit"),{status:429});}
+}
+async function releaseVideo(env:Env,user:string){const d=day(),t=stamp();await env.DB.prepare("UPDATE media_usage_daily SET videos=MAX(0,videos-1),updated_at=? WHERE user_id=? AND usage_date=?").bind(t,user,d).run();await env.DB.prepare("UPDATE media_global_usage_daily SET videos=MAX(0,videos-1),updated_at=? WHERE usage_date=?").bind(t,d).run();}
 async function save(env:Env,user:string,job:string,kind:"image"|"audio"|"video",bytes:Uint8Array,mime:string,filename:string,prompt:string,model:string,meta:any){
  if(!env.MEDIA_BUCKET)throw Object.assign(new Error("media_storage_unavailable"),{status:503});
  const key="users/"+user+"/media/"+job+"/"+filename,asset=uid(),t=stamp();
@@ -27,15 +34,14 @@ async function job(env:Env,user:string,type:string,prompt:string,model:string,me
 async function createReplicateVideo(env:Env,user:string,prompt:string,duration:number,aspect:string){
  if(!env.REPLICATE_API_TOKEN||!env.REPLICATE_VIDEO_MODEL_VERSION||!/^[a-f0-9]{64}$/i.test(env.REPLICATE_VIDEO_MODEL_VERSION))throw Object.assign(new Error("replicate_video_provider_not_configured"),{status:503});
  if(!env.MEDIA_BUCKET)throw Object.assign(new Error("media_storage_unavailable"),{status:503});
- const since=day()+"T00:00:00.000Z",userCount=await env.DB.prepare("SELECT COUNT(*) AS n FROM media_jobs WHERE user_id=? AND media_type='video' AND provider='replicate' AND created_at>=?").bind(user,since).first<any>(),globalCount=await env.DB.prepare("SELECT COUNT(*) AS n FROM media_jobs WHERE media_type='video' AND provider='replicate' AND created_at>=?").bind(since).first<any>();
- if(Number(userCount?.n||0)>=1)throw Object.assign(new Error("user_video_daily_limit"),{status:429});if(Number(globalCount?.n||0)>=3)throw Object.assign(new Error("global_video_daily_limit"),{status:429});
+ await reserveVideo(env,user);
  const model=env.REPLICATE_VIDEO_MODEL_VERSION,j=await job(env,user,"video",prompt,model,{duration_seconds:duration,aspect_ratio:aspect},"replicate");
  try{
   const response=await fetch("https://api.replicate.com/v1/predictions",{method:"POST",headers:{"authorization":"Bearer "+env.REPLICATE_API_TOKEN,"content-type":"application/json","accept":"application/json"},body:JSON.stringify({version:model,input:{prompt,duration,aspect_ratio:aspect}}),redirect:"manual",signal:AbortSignal.timeout(15000)});
   const raw=await response.text();if(!response.ok||raw.length>20000)throw new Error("replicate_video_create_failed");const data:any=JSON.parse(raw);if(typeof data.id!=="string")throw new Error("replicate_prediction_id_missing");
   await env.DB.prepare("UPDATE media_jobs SET result_json=?,updated_at=? WHERE id=? AND user_id=?").bind(JSON.stringify({prediction_id:data.id,status:data.status||"starting",duration_seconds:duration}),stamp(),j,user).run();
   return {job_id:j,status:"running",provider:"replicate",prediction_id:data.id,quota:{user_daily_limit:1,global_daily_limit:3},notice:"Video generation uses an external paid provider and consumes provider credits."};
- }catch(e){await env.DB.prepare("UPDATE media_jobs SET status='failed',error_code=?,updated_at=? WHERE id=? AND user_id=?").bind(e instanceof Error?e.message.slice(0,80):"replicate_create_failed",stamp(),j,user).run();throw e}
+ }catch(e){await env.DB.prepare("UPDATE media_jobs SET status='failed',error_code=?,updated_at=? WHERE id=? AND user_id=?").bind(e instanceof Error?e.message.slice(0,80):"replicate_create_failed",stamp(),j,user).run();await releaseVideo(env,user);throw e}
 }
 async function refreshReplicateVideo(env:Env,user:string,row:any){
  if(!env.REPLICATE_API_TOKEN||!row.result_json)return null;let meta:any;try{meta=JSON.parse(row.result_json)}catch{return null}if(!meta.prediction_id)return null;
