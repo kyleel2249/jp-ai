@@ -154,7 +154,7 @@ export default function App() {
         const token = await user.getIdToken();
         const answer = selectedAgent === "general"
           ? await generateAssistantResponse(token, latest.remoteId, content, messageId)
-          : await dispatchAgent(token, selectedAgent, content, latest.remoteId, messageId);
+          : await dispatchAgent(token, selectedAgent, content, latest.remoteId);
         const remoteMessageId = "message_id" in answer ? answer.message_id : answer.id;
         const answerTime = answer.created_at || new Date().toISOString();
         update(items => items.map(item => item.id !== conversationId ? item : ({
