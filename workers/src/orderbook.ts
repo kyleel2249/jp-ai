@@ -3,7 +3,7 @@ export type AggTrade = { p: string; q: string; m: boolean; T?: number };
 export type CandleRow = [number,string,string,string,string,string,number];
 export type MarketImpactSide = { requested_notional_usdt:number; filled_notional_usdt:number; vwap:number|null; impact_bps:number|null; fully_filled:boolean };
 export type OrderFlowSnapshot = {
-  symbol: string; observed_at: number; source: string; spread_bps:number; data_quality?:{latest_trade_age_ms:number;stale_after_ms:number;status:"fresh"};
+  symbol: string; observed_at: number; source: string; spread_bps:number; market_impact?:{sample_notional_usdt:number;buy:MarketImpactSide;sell:MarketImpactSide;estimated_round_trip_cost_bps:number|null;method:"visible_top20_levels";warning:string}; data_quality?:{latest_trade_age_ms:number;stale_after_ms:number;status:"fresh"};
   imbalance: { bid_notional: number; ask_notional: number; ratio: number; score: number };
   liquidity_walls: { side: "bid"|"ask"; price: number; notional: number; multiple_of_median: number }[];
   volume_delta: { buy_initiated: number; sell_initiated: number; delta: number; delta_pct: number };
@@ -49,7 +49,7 @@ function estimateMarketImpact(levels:{price:number;qty:number}[],side:"buy"|"sel
  for(const level of levels){if(remaining<=0)break;const qty=Math.min(remaining,level.qty);filledQty+=qty;filledNotional+=qty*level.price;remaining-=qty;}
  const vwap=filledQty>0?filledNotional/filledQty:null,fullyFilled=remaining<=Math.max(1e-12,targetQty*1e-9);
  const impact=vwap===null?null:(side==="buy"?(vwap-mid)/mid:(mid-vwap)/mid)*10000;
- return {requested_notional_usdt:notional,filled_notional_usdt:Number(filledNotional.toFixed(4)),vwap:vwap===null?null:Number(vwap.toFixed(8)),impact_bps:impact===null?null:Number(Math.max(0,impact).toFixed(3)),fully_filled};
+ return {requested_notional_usdt:notional,filled_notional_usdt:Number(filledNotional.toFixed(4)),vwap:vwap===null?null:Number(vwap.toFixed(8)),impact_bps:impact===null?null:Number(Math.max(0,impact).toFixed(3)),fully_filled:fullyFilled};
 }
 export function analyzeOrderFlow(symbol:string, depth:any, trades:any[], candles:Record<string,CandleRow[]>):OrderFlowSnapshot {
   const bids=(depth.bids as DepthLevel[]).slice(0,20).map(([p,q])=>({price:num(p),qty:num(q)}));
