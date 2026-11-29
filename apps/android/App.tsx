@@ -352,7 +352,7 @@ export default function App() {
             {generating && <View style={styles.notice}><Text style={styles.noticeTitle}>Jopearl AI is thinking…</Text><Text style={styles.noticeText}>Your message has been securely sent to the configured AI service.</Text></View>}
           </ScrollView>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.agentBar}>
-            {(["general", "research", "writing", "coding", "analysis", "planning"] as SpecialistAgent[]).map(agent =>
+            {(["general", "research", "writing", "coding", "analysis", "planning", "orchestrator"] as SpecialistAgent[]).map(agent =>
               <Pressable key={agent} accessibilityRole="button" accessibilityState={{ selected: selectedAgent === agent }}
                 onPress={() => setSelectedAgent(agent)} style={[styles.agentChip, selectedAgent === agent && styles.agentChipActive]}>
                 <Text style={[styles.agentChipText, selectedAgent === agent && styles.agentChipTextActive]}>{agent.toUpperCase()}</Text>
