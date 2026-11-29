@@ -116,20 +116,20 @@ export class PaperEngine {
      !["daily_loss","max_drawdown","data_gap",null].includes(s.halt)||
      !s.rejections||typeof s.rejections!=="object"||Array.isArray(s.rejections)||
      Object.values(s.rejections).some((v:any)=>!Number.isInteger(v)||v<0))
-    throw new Error("Invalid persisted engine state");
+    throw new Error("Invalid persisted engine state (base)");
   let previous=0;
-  for(const raw of s.candles){const candle=parseCandle(raw);if(candle[0]<=previous)throw new Error("Invalid persisted engine state");previous=candle[0];}
+  for(const raw of s.candles){const candle=parseCandle(raw);if(candle[0]<=previous)throw new Error("Invalid persisted engine state (candle)");previous=candle[0];}
   if(s.pending&&(![-1,1].includes(s.pending.side)||!finite(s.pending.atr)||s.pending.atr<=0||
      !Array.isArray(s.pending.strategies)||!s.pending.strategies.length||s.pending.strategies.some((x:any)=>!STRATEGIES.includes(x))||
      !finite(s.pending.ts)||s.pending.ts!==previous))
-    throw new Error("Invalid persisted engine state");
+    throw new Error("Invalid persisted engine state (pending)");
   if(s.position){const p=s.position;
    if(![-1,1].includes(p.side)||!["qty","initial_qty","entry","stop","distance","target","risk_usd","realised","exit_value","opened_at","bars"].every(k=>finite(p[k]))||
       p.qty<=0||p.initial_qty<p.qty||p.entry<=0||p.stop<=0||p.distance<=0||p.target<=0||p.risk_usd<=0||p.exit_value<0||
       p.opened_at<=0||p.opened_at>previous||!Number.isInteger(p.bars)||p.bars<0||typeof p.partial_done!=="boolean"||
       (p.side===1?(p.stop>p.entry||p.target<=p.entry):(p.stop<p.entry||p.target>=p.entry))||
       !Array.isArray(p.strategies)||!p.strategies.length||p.strategies.some((x:any)=>!STRATEGIES.includes(x)))
-    throw new Error("Invalid persisted engine state");
+    throw new Error("Invalid persisted engine state (position)");
   }
  }
  get lastTs(){return this.state.candles.at(-1)?.[0]??0;} get leverage(){return Math.min(this.config.leverage,this.instrument.max_leverage);}
