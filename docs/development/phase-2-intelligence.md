@@ -36,11 +36,57 @@ After a backend host and database have been independently provisioned without vi
 
 The backend must separately receive `DATABASE_URL`, `FIREBASE_PROJECT_ID`, `AI_ENABLED`, `AI_API_KEY`, `AI_BASE_URL`, and `AI_MODEL` as private runtime environment variables. Do not put the model key in GitHub Actions variables or Android build configuration. No backend URL is currently deployed by this repository.
 
+
+## Multiple provider API keys
+
+The authenticated provider vault supports multiple credentials per provider and multiple providers per user:
+
+| Provider ID | Provider | Default endpoint / model |
+|---|---|---|
+| `openai` | OpenAI | `https://api.openai.com/v1` · `gpt-4.1-mini` |
+| `xai` | xAI / Grok | `https://api.x.ai/v1` · `grok-3-mini` |
+| `gemini` | Google Gemini | `https://generativelanguage.googleapis.com/v1beta/openai` · `gemini-2.5-flash` |
+| `groq` | Groq | `https://api.groq.com/openai/v1` · `openai/gpt-oss-20b` |
+| `deepseek` | DeepSeek | `https://api.deepseek.com/v1` · `deepseek-chat` |
+| `mistral` | Mistral | `https://api.mistral.ai/v1` · `mistral-small-latest` |
+| `openrouter` | OpenRouter | `https://openrouter.ai/api/v1` · `openai/gpt-4.1-mini` |
+
+Endpoints are fixed to the provider presets to prevent user-controlled server-side request forgery. Models can be overridden per key. A user may save any number of labelled keys for each provider, mark one key as the default, keep other keys as backups, disable them through the API, and delete them. Generation tries enabled credentials default-first and falls through to the next key/provider on authentication, rate-limit, timeout or upstream failures. Secrets are never returned by list/create/update APIs.
+
+### Required encryption configuration
+
+The provider vault uses AES-256-GCM encryption at rest. Configure a base64-encoded 32-byte key as a private backend runtime variable named `AI_CREDENTIAL_ENCRYPTION_KEY`. Generate it on a trusted machine with:
+
+```sh
+openssl rand -base64 32
+```
+
+Keep a secure backup of this key. If it is lost, encrypted provider keys cannot be recovered and users must add their keys again. Do not put it in the Android app, Expo variables, repository files, or chat. The API-key vault will reject writes if the encryption key is absent or malformed.
+
+The feature is account-scoped: Firebase-authenticated users can only list, change or delete their own keys. The backend must have database migrations applied, `AI_ENABLED=true`, and the encryption variable configured before provider-backed inference is available. Adding keys does not grant free usage; each provider's own billing and quota rules still apply.
+
+Endpoints:
+- `GET /api/v1/ai/providers` — supported provider presets.
+- `GET /api/v1/ai/credentials` — current user's saved-key metadata (no secret material).
+- `POST /api/v1/ai/credentials` — add another provider key.
+- `PATCH /api/v1/ai/credentials/{id}` — enable/disable or make default.
+- `DELETE /api/v1/ai/credentials/{id}` — permanently remove a key.
+
+## Specialist agent teams
+
+The specialist registry now includes the requested roles and two coordinated teams:
+- **Software Delivery Team:** Principal Software Architect, Senior Full-Stack Engineer, Android/Capacitor Engineer, Backend Infrastructure Engineer, Cybersecurity Specialist, DevOps Engineer and QA Automation Engineer.
+- **Frontend Experience Team:** Principal Frontend Architect, Senior Software Engineer, HTML5 Specialist, JavaScript Runtime Engineer, UI/UX Engineer, Accessibility Specialist, Application Security Engineer, Performance Engineer and Automated Testing Expert.
+
+The authenticated `GET /api/v1/agents/teams` endpoint returns team composition. `POST /api/v1/agents/team-dispatch` runs each team specialist sequentially, passes earlier findings as untrusted analysis context, synthesizes a final answer, and records the full execution. These are AI role prompts executed by the configured model gateway, not independent human engineers or separate model instances. Team runs invoke multiple model calls and can consume substantially more provider quota than a single-agent response.
+
 ## API
 
 - `GET /api/v1/ai/status` — authenticated provider availability.
 - `POST /api/v1/ai/generate` — generate from the latest persisted user message in an owned conversation.
 - `GET /api/v1/agents` — authenticated specialist registry.
+- `GET /api/v1/agents/teams` — authenticated specialist team definitions.
+- `POST /api/v1/agents/team-dispatch` — run a complete software or frontend team.
 - `POST /api/v1/agents/dispatch` — execute a selected specialist and persist its execution record.
 - `GET /api/v1/memory` — list the current user's memory records.
 - `POST /api/v1/memory` — add a user-controlled memory.
