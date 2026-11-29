@@ -45,22 +45,21 @@ jobs:
           printf '%s' "$OCI_RENDERER_ENV" | ssh "$OCI_USER@$OCI_HOST" 'sudo install -m 600 /dev/stdin /opt/jopearl-media-renderer/infra/oracle/.env'
           printf '%s' "$OCI_GHCR_TOKEN" | ssh "$OCI_USER@$OCI_HOST" "docker login ghcr.io -u '$GHCR_USER' --password-stdin"
           ssh "$OCI_USER@$OCI_HOST" 'cd /opt/jopearl-media-renderer/infra/oracle && docker compose pull && docker compose up -d && docker compose ps'
-      - name: Verify renderer HTTPS health
+      - name: Verify renderer and browser HTTPS health
         env:
           RENDERER_DOMAIN: ${{ secrets.RENDERER_DOMAIN }}
           BROWSER_DOMAIN: ${{ secrets.BROWSER_DOMAIN }}
         run: |
           test -n "$RENDERER_DOMAIN" && test -n "$BROWSER_DOMAIN" || { echo "::error::Configure RENDERER_DOMAIN and BROWSER_DOMAIN."; exit 1; }
+          renderer_ok=false
           for i in $(seq 1 12); do
-            if curl --fail --silent --show-error "https://$RENDERER_DOMAIN/health"; then exit 0; fi
+            if curl --fail --silent --show-error "https://$RENDERER_DOMAIN/health"; then renderer_ok=true; break; fi
             sleep 10
           done
-          echo "::error::OCI renderer HTTPS health check failed."
-          exit 1
-          
+          test "$renderer_ok" = true || { echo "::error::OCI renderer HTTPS health check failed."; exit 1; }
+          browser_ok=false
           for i in $(seq 1 12); do
-            if curl --fail --silent --show-error "https://$BROWSER_DOMAIN/health"; then exit 0; fi
+            if curl --fail --silent --show-error "https://$BROWSER_DOMAIN/health"; then browser_ok=true; break; fi
             sleep 10
           done
-          echo "::error::OCI browser HTTPS health check failed."
-          exit 1
+          test "$browser_ok" = true || { echo "::error::OCI browser HTTPS health check failed."; exit 1; }
