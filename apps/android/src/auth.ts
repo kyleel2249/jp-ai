@@ -124,7 +124,7 @@ async function restoreSession(): Promise<SessionUser | null> {
     return current ? createUser() : null;
   } catch {
     current = null;
-    await AsyncStorage.removeItem(SESSION_KEY);
+    await SecureStore.deleteItemAsync(SESSION_KEY);
     return null;
   }
 }
@@ -161,7 +161,7 @@ export async function signUp(email: string, password: string) {
   await ensureRestored();
   const data = await firebaseRequest<{
     localId: string; email?: string; idToken: string; refreshToken: string; expiresIn: string;
-  }>("accounts:signUp", { email, password, returnSecureToken: "true" });
+  }>("accounts:signUp", { email, password, returnSecureToken: true });
   await acceptAuthResponse(data);
 }
 export async function resetPassword(email: string) {
