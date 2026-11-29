@@ -25,3 +25,14 @@ test("semantic file search safely falls back to lexical retrieval without Worker
  assert.equal(response.status,200);
  assert.equal(result.mode,"lexical_fallback");
 });
+
+test("built-in skill registry exposes engineering, security, trading and evaluation profiles",async()=>{
+ const response=await handleRuntimeApi(new Request("https://worker.test/api/v1/runtime/skills"),{DB:db()},{sub:"u"},new Headers());
+ const data=await response.json();
+ const ids=data.items.map(x=>x.id);
+ assert.ok(ids.includes("engineering-quality"));
+ assert.ok(ids.includes("security-review"));
+ assert.ok(ids.includes("trading-orderflow-analysis"));
+ assert.ok(ids.includes("agent-evaluation"));
+ assert.ok(data.items.find(x=>x.id==="trading-orderflow-analysis").instructions.includes("Never place orders"));
+});
