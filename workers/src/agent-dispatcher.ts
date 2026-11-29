@@ -15,19 +15,32 @@ export async function dispatchQueuedAgentJobs(env:Env,limit=1){
   if(claimed.meta?.changes!==1)continue;
   summary.claimed++;
   await addEvent(env,candidate.user_id,candidate.id,"job.claimed",{worker_id:workerId,source:"scheduled_dispatcher",lease_until:leaseUntil});
-  const conversationId=uuid(),userMessageId=uuid(),created=stamp();
+  let conversationId="",payload:any=null;
   try{
    const input=JSON.parse(candidate.input_json||"{}"),task=String(input.goal||input.task||input.query||"").trim();
    if(!task)throw new Error("job_task_missing");
-   await env.DB.batch([
-    env.DB.prepare("INSERT INTO conversations(id,user_id,title,created_at,updated_at) VALUES(?,?,?,?,?)").bind(conversationId,candidate.user_id,("JP-Alpha: "+task).slice(0,240),created,created),
-    env.DB.prepare("INSERT INTO messages(id,conversation_id,user_id,role,content,created_at) VALUES(?,?,?,'user',?,?)").bind(userMessageId,conversationId,candidate.user_id,task.slice(0,30000),created)
-   ]);
-   const request=new Request("https://internal.local/api/v1/jp-alpha/run",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({task:task.slice(0,30000),conversation_id:conversationId,mode:"auto"})});
-   const response=await handleJpAlphaApi(request,env,{sub:candidate.user_id},new Headers());
-   const payload=await response.json() as any;
-   if(!response.ok||payload.status!=="succeeded")throw new Error(String(payload.detail?.code||payload.detail||"agent_execution_failed").slice(0,120));
-   const result=JSON.stringify({conversation_id:conversationId,content:payload.content,specialists:payload.specialists,provider:payload.provider,model:payload.model,usage:payload.usage,message_id:payload.message_id}).slice(0,24000);
+   let checkpoint:any={};try{checkpoint=JSON.parse(candidate.checkpoint_json||"{}")}catch{}
+   conversationId=typeof checkpoint.conversation_id==="string"?checkpoint.conversation_id:uuid();
+   let conversation=await env.DB.prepare("SELECT id FROM conversations WHERE id=? AND user_id=?").bind(conversationId,candidate.user_id).first<any>();
+   if(!conversation){
+    const created=stamp();
+    await env.DB.batch([
+     env.DB.prepare("INSERT INTO conversations(id,user_id,title,created_at,updated_at) VALUES(?,?,?,?,?)").bind(conversationId,candidate.user_id,("JP-Alpha: "+task).slice(0,240),created,created),
+     env.DB.prepare("INSERT INTO messages(id,conversation_id,user_id,role,content,created_at) VALUES(?,?,?,'user',?,?)").bind(uuid(),conversationId,candidate.user_id,task.slice(0,30000),created)
+    ]);
+    checkpoint={...checkpoint,conversation_id:conversationId};
+    await env.DB.prepare("UPDATE agent_jobs SET checkpoint_json=?,updated_at=? WHERE id=? AND user_id=? AND lease_owner=? AND status='running'").bind(JSON.stringify(checkpoint),stamp(),candidate.id,candidate.user_id,workerId).run();
+   }
+   const latest=await env.DB.prepare("SELECT id,role,content FROM messages WHERE conversation_id=? AND user_id=? ORDER BY created_at DESC,id DESC LIMIT 1").bind(conversationId,candidate.user_id).first<any>();
+   if(latest?.role==="assistant"){
+    payload={status:"succeeded",content:latest.content,message_id:latest.id,provider:"persisted",model:"persisted",specialists:[]};
+   }else{
+    const request=new Request("https://internal.local/api/v1/jp-alpha/run",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({task:task.slice(0,30000),conversation_id:conversationId,mode:"fast"})});
+    const response=await handleJpAlphaApi(request,env,{sub:candidate.user_id},new Headers());
+    payload=await response.json() as any;
+    if(!response.ok||payload.status!=="succeeded")throw new Error(String(payload.detail?.code||payload.detail||"agent_execution_failed").slice(0,120));
+   }
+   const result=JSON.stringify({conversation_id:conversationId,content:String(payload.content||"").slice(0,12000),specialists:Array.isArray(payload.specialists)?payload.specialists.slice(0,8):[],provider:String(payload.provider||"").slice(0,80),model:String(payload.model||"").slice(0,120),usage:payload.usage&&typeof payload.usage==="object"?payload.usage:{},message_id:String(payload.message_id||"").slice(0,80)});
    const finished=stamp();
    const updated=await env.DB.prepare("UPDATE agent_jobs SET status='succeeded',result_json=?,checkpoint_json=?,lease_owner=NULL,lease_until=NULL,error_code=NULL,updated_at=? WHERE id=? AND status='running' AND lease_owner=?").bind(result,JSON.stringify({conversation_id:conversationId,completed_at:finished}),finished,candidate.id,workerId).run();
    if(updated.meta?.changes!==1)throw new Error("job_lease_lost_before_completion");
