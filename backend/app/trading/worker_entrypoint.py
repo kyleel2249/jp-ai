@@ -7,6 +7,7 @@ import asyncio
 import logging
 
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.config import get_settings
 from app.db.session import close_database, session_factory
@@ -26,7 +27,7 @@ async def wait_for_schema(timeout_seconds: int = 300) -> None:
                 ready = await db.scalar(text("SELECT to_regclass('public.trading_bots')"))
                 if ready:
                     return
-        except Exception as exc:  # Database can be starting or migrations can still be running.
+        except SQLAlchemyError as exc:  # Database can be starting or migrations can still be running.
             logger.info("Waiting for database schema: %s", type(exc).__name__)
         await asyncio.sleep(5)
     raise RuntimeError("Trading schema did not become ready within five minutes")
