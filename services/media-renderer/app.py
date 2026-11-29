@@ -176,7 +176,7 @@ def ocr_upload(body:OCRUploadRequest,authorization:str=Header(default="")):
             src.write_bytes(raw)
             if is_pdf:
                 info=subprocess.run(["pdfinfo",str(src)],capture_output=True,text=True,timeout=10,check=True).stdout
-                match=re.search(r"^Pages:\\s+(\\d+)",info,re.M);count=int(match.group(1)) if match else 0
+                match=re.search(r"^Pages:\s+(\d+)",info,re.M);count=int(match.group(1)) if match else 0
                 if count<1: raise HTTPException(422,"pdf_page_count_unavailable")
                 if count>body.max_pages: raise HTTPException(413,"pdf_page_limit_exceeded")
                 subprocess.run(["pdftoppm","-f","1","-l",str(body.max_pages),"-r","150","-png",str(src),str(Path(tmp)/"page")],capture_output=True,timeout=90,check=True)
@@ -186,6 +186,6 @@ def ocr_upload(body:OCRUploadRequest,authorization:str=Header(default="")):
             for index,page in enumerate(pages,1):
                 try: text=subprocess.run(["tesseract",str(page),"stdout","-l","eng","--psm","3"],capture_output=True,text=True,timeout=25,check=True).stdout
                 except subprocess.TimeoutExpired: raise HTTPException(504,"ocr_timeout")
-                output.append(f"[Page {index}]\\n"+text[:12000])
-            return {"status":"succeeded","pages_processed":len(pages),"text":"\\n\\n".join(output)[:40000],"engine":"tesseract-ocr"}
+                output.append(f"[Page {index}]\n"+text[:12000])
+            return {"status":"succeeded","pages_processed":len(pages),"text":"\n\n".join(output)[:40000],"engine":"tesseract-ocr"}
     finally: slots.release()
