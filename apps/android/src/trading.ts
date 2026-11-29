@@ -2,7 +2,7 @@ import { request } from "./api";
 
 export type AssetClass = "forex" | "crypto" | "stock" | "index" | "perpetual";
 export type Interval = "1m" | "3m" | "5m" | "15m";
-export type StrategyName = "momentum_pullback" | "vwap_reversion" | "range_breakout";
+export type StrategyName = "momentum_pullback" | "vwap_reversion" | "range_breakout" | "pro_trader_confluence" | "pro_scalper_confluence";
 
 export const ASSET_CLASSES: { id: AssetClass; label: string }[] = [
   { id: "forex", label: "Forex" }, { id: "crypto", label: "Crypto" }, { id: "stock", label: "Stocks" },
@@ -18,6 +18,8 @@ export const STRATEGIES: { id: StrategyName; label: string }[] = [
   { id: "momentum_pullback", label: "Momentum pullback" },
   { id: "vwap_reversion", label: "VWAP reversion" },
   { id: "range_breakout", label: "Range breakout" },
+  { id: "pro_trader_confluence", label: "Pro Trader" },
+  { id: "pro_scalper_confluence", label: "Pro Scalper" },
 ];
 /** Market data is fetched by the server only for these. Others need their own candle source. */
 export const hasAutomaticData = (asset: AssetClass) => asset === "crypto" || asset === "perpetual";
