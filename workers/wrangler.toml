@@ -40,3 +40,6 @@ binding = "BROWSER"
 [[vectorize]]
 binding = "VECTORIZE"
 index_name = "jopearl-ai-knowledge"
+
+[triggers]
+crons = ["*/5 * * * *"]
