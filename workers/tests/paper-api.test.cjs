@@ -9,7 +9,7 @@ class Statement {
  async run(){return this.db.run(this.sql,this.args);}
 }
 class FakeD1 {
- constructor(){this.bots=[];this.trades=[];this.batches=[];this.keys=[];}
+ constructor(){this.bots=[];this.trades=[];this.batches=[];this.keys=[];this.beforeNextUpdate=null;}
  prepare(sql){return new Statement(this,sql);}
  async batch(statements){const results=[];for(const s of statements)results.push(await this.run(s.sql,s.args));return results;}
  async first(sql,a){
@@ -20,7 +20,7 @@ class FakeD1 {
   throw Error("Unhandled first SQL: "+sql);
  }
  async all(sql,a){
-  if(sql.includes("FROM paper_bots WHERE user_id=?"))return {results:this.bots.filter(x=>x.user_id===a[0]).sort((x,y)=>y.created_at-x.created_at).slice(0,100)};
+  if(sql.includes("FROM paper_bots WHERE user_id=?"))return {results:this.bots.filter(x=>x.user_id===a[0]&&(!sql.includes("json_extract")||x.status==="running"||JSON.parse(x.state_json).position!==null)).sort((x,y)=>y.created_at-x.created_at).slice(0,100)};
   if(sql.includes("FROM paper_trades"))return {results:this.trades.filter(x=>x.bot_id===a[0]&&x.user_id===a[1]).sort((x,y)=>y.closed_at-x.closed_at).slice(0,a[2])};
   throw Error("Unhandled all SQL: "+sql);
  }
@@ -32,6 +32,7 @@ class FakeD1 {
    this.keys.push({user_id:a[0],idempotency_key:a[1],request_hash:a[2],response_json:a[3],created_at:a[4]});return {meta:{changes:1}};
   }
   if(sql.startsWith("UPDATE paper_bots")){
+   if(this.beforeNextUpdate){const fn=this.beforeNextUpdate;this.beforeNextUpdate=null;fn(this);}
    const row=this.bots.find(x=>x.id===a[3]&&x.user_id===a[4]&&x.revision===a[5]);if(!row)return {meta:{changes:0}};
    if(sql.includes("status='running'"))row.status="running";
    if(sql.includes("status='stopped'"))row.status="stopped";
@@ -42,7 +43,7 @@ class FakeD1 {
    this.trades.push({id:a[0],bot_id:a[1],user_id:a[2],closed_at:a[3],data_json:a[4]});return {meta:{changes:1}};
   }
   if(sql.startsWith("INSERT INTO paper_batches")){
-   const row=this.bots.find(x=>x.id===a[5]&&x.revision===a[6]);if(!row)return {meta:{changes:0}};
+   const row=this.bots.find(x=>x.id===a[5]&&x.revision===a[6]&&x.mutation_id===a[7]);if(!row)return {meta:{changes:0}};
    this.batches.push({bot_id:a[0],batch_id:a[1],request_hash:a[2],response_json:a[3],created_at:a[4]});return {meta:{changes:1}};
   }
   if(sql.startsWith("DELETE FROM paper_bots")){
@@ -94,4 +95,24 @@ test("paper execution stays disabled unless the explicit safety gate is enabled"
  assert.equal(r.status,201);const bot=await r.json();
  r=await handlePaperApi(req("/bots/"+bot.id+"/start","POST"),{DB:db,PAPER_TRADING_ENABLED:"false"},{sub:"u"},new Headers());
  assert.equal(r.status,503);assert.equal(db.bots[0].status,"stopped");
+});
+
+test("concurrent state mutation cannot insert orphan or duplicate trades",async()=>{
+ const db=new FakeD1(),body={name:"Race",symbol:"BTCUSDT",asset_class:"perpetual",config:{partial_r:0,break_even_r:0,trail_atr:0},cost_overrides:{fee_bps:0,spread_bps:0,slippage_bps:0,funding_bps_8h:0}};
+ let r=await call(db,"u","/bots","POST",body);const bot=await r.json();
+ await call(db,"u","/bots/"+bot.id+"/start","POST");
+ const warmup=Array.from({length:60},(_,i)=>[T0+i*60,100,100,100,100,1]);
+ await call(db,"u","/bots/"+bot.id+"/candles","POST",{batch_id:"race-warmup-01",warmup:true,candles:warmup});
+ const row=db.bots[0],state=JSON.parse(row.state_json);state.pending={side:1,atr:1,strategies:["test"],ts:T0+59*60};row.state_json=JSON.stringify(state);
+ db.beforeNextUpdate=(store)=>{store.bots[0].revision++;store.bots[0].mutation_id="other-request";};
+ r=await call(db,"u","/bots/"+bot.id+"/candles","POST",{batch_id:"race-candle-01",candles:[[T0+3600,100,100.2,98,98,1]]});
+ assert.equal(r.status,409);assert.equal(db.trades.length,0);assert.equal(db.batches.length,1);
+});
+test("global kill switch stops active paper bots",async()=>{
+ const db=new FakeD1(),body={name:"Kill",symbol:"BTCUSDT",asset_class:"perpetual"};
+ const r=await call(db,"u","/bots","POST",body),bot=await r.json();
+ await call(db,"u","/bots/"+bot.id+"/start","POST");
+ const stopped=await call(db,"u","/kill","POST");
+ assert.equal(stopped.status,200);assert.equal((await stopped.json()).stopped,1);
+ assert.equal(db.bots[0].status,"stopped");
 });
