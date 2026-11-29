@@ -98,15 +98,18 @@ def select_workforce(task: str, mode: str = "auto") -> list[str]:
 
 async def _available_providers(db: AsyncSession, user_id: str) -> list[str]:
     rows = (await db.execute(
-        select(ProviderCredential.provider, ProviderCredential.is_default,
-               ProviderCredential.created_at)
-        .where(ProviderCredential.user_id == user_id, ProviderCredential.enabled.is_(True))
-        .order_by(ProviderCredential.is_default.desc(), ProviderCredential.created_at.asc())
-    )).all()
+        select(ProviderCredential).where(
+            ProviderCredential.user_id == user_id, ProviderCredential.enabled.is_(True)
+        ).order_by(ProviderCredential.is_default.desc(), ProviderCredential.created_at.asc())
+    )).scalars().all()
     providers: list[str] = []
-    for provider, _, _ in rows:
-        if provider not in providers:
-            providers.append(provider)
+    for row in rows:
+        try:
+            decrypt_provider_key(row.encrypted_key)
+        except (ValueError, TypeError, binascii.Error, InvalidTag, HTTPException):
+            continue
+        if row.provider not in providers:
+            providers.append(row.provider)
     settings = get_settings()
     if settings.ai_api_key and settings.ai_model and settings.ai_provider not in providers:
         providers.append(settings.ai_provider)
