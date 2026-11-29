@@ -64,7 +64,7 @@ export function buildMarket(form: BotForm): { payload: MarketPayload } | { error
 export type Bot = {
   id: string; name: string; symbol: string; asset_class: AssetClass; interval: Interval;
   feed: "push" | "binance"; status: "running" | "stopped"; equity: number; return_pct: number;
-  trade_count: number; halt: "daily_loss" | "max_drawdown" | null;
+  trade_count: number; halt: "daily_loss" | "max_drawdown" | "data_gap" | null;
   position: { side: number; qty: number; entry: number; stop: number; target: number } | null;
   candles_loaded: number; warmup_required: number; last_candle_at: number | null; last_error: string | null;
   rejections: Record<string, number>;
@@ -102,6 +102,7 @@ export type IndicatorReport = {
 
 export function botState(bot: Bot, now = Date.now()): string {
   if (bot.halt === "max_drawdown") return "Halted: drawdown limit reached";
+  if (bot.halt === "data_gap") return "Halted: market data gap; review and reset";
   if (bot.status === "stopped") return "Stopped";
   if (bot.halt === "daily_loss") return "Paused until tomorrow (UTC): daily loss limit";
   if (bot.last_error) return `Data problem: ${bot.last_error}`;
