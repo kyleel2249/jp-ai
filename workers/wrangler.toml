@@ -36,3 +36,7 @@ id = "f32bd050d3624444aa67a113b9e2d5a7"
 
 [browser]
 binding = "BROWSER"
+
+[[vectorize]]
+binding = "VECTORIZE"
+index_name = "jopearl-ai-knowledge"
