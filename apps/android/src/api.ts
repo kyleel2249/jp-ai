@@ -12,10 +12,10 @@ export type RemoteMessage = { id: string; role: "user" | "assistant" | "system" 
 export type RemoteSummary = { id: string; title: string; updated_at: string };
 export type RemoteConversation = RemoteSummary & { messages: RemoteMessage[]; has_more?: boolean };
 
-async function request<T>(token: string, path: string, init: RequestInit = {}): Promise<T | null> {
+async function request<T>(token: string, path: string, init: RequestInit = {}, timeoutMs = REQUEST_TIMEOUT_MS): Promise<T | null> {
   if (!baseUrl) return null;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(`${baseUrl}/api/v1${path}`, {
       ...init,
@@ -83,7 +83,7 @@ export async function generateAssistantResponse(
     method: "POST",
     headers: idempotency(requestKey),
     body: JSON.stringify({ conversation_id: conversationId, message }),
-  });
+  }, 120_000);
   if (!result) throw new ApiError(503);
   return result;
 }
@@ -121,7 +121,7 @@ export async function dispatchAgent(
   const result = await request<AgentDispatchResult>(token, path, {
     method: "POST",
     body: JSON.stringify(body),
-  });
+  }, agent === "software_delivery" || agent === "frontend_experience" ? 600_000 : 120_000);
   if (!result) throw new ApiError(503);
   return result;
 }
