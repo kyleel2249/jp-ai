@@ -29,6 +29,18 @@ class ConversationCreate(BaseModel):
         return value
 
 
+class ConversationUpdate(BaseModel):
+    title: str = Field(min_length=1, max_length=240)
+
+    @field_validator("title")
+    @classmethod
+    def normalize_title(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Conversation title cannot be blank")
+        return value
+
+
 class MessageCreate(BaseModel):
     # Assistant messages must be created by trusted server-side orchestration.
     role: Literal["user"] = "user"
@@ -110,6 +122,17 @@ async def append_message(conversation_id: UUID, payload: MessageCreate,
     await db.commit()
     await db.refresh(message)
     return _message(message)
+
+
+@router.patch("/{conversation_id}")
+async def update_conversation(conversation_id: UUID, payload: ConversationUpdate,
+                              user: CurrentUser, db: Database):
+    item = await _owned_conversation(db, conversation_id, user["uid"])
+    item.title = payload.title
+    item.updated_at = func.now()
+    await db.commit()
+    await db.refresh(item)
+    return _conversation(item)
 
 
 @router.delete("/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT)
