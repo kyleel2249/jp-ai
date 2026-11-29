@@ -159,8 +159,16 @@ async def _complete(messages: list[dict[str, str]], db: AsyncSession | None = No
 
 
 @router.get("/status")
-async def status(_: CurrentUser) -> dict:
-    return provider_status()
+async def status(user: CurrentUser, db: Database) -> dict:
+    from app.db.models import ProviderCredential
+    has_user_key = (await db.execute(select(ProviderCredential.id).where(
+        ProviderCredential.user_id == user["uid"], ProviderCredential.enabled.is_(True)
+    ).limit(1))).scalar_one_or_none() is not None
+    status = provider_status()
+    status["enabled"] = bool(get_settings().ai_enabled and (has_user_key or get_settings().ai_api_key))
+    status["reason"] = None if status["enabled"] else "No enabled provider key is available. Add a key or configure the server."
+    status["user_managed_keys"] = has_user_key
+    return status
 
 
 @router.post("/generate")
