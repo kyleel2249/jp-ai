@@ -36,6 +36,13 @@ Updated: 2026-11-29
 - Private audio transcription is wired to Whisper large-v3-turbo for supported audio files up to 2 MB, with Android transcript display and TXT export. AI_AUDIO_TRANSCRIPTION_ENABLED=false by default because model use is metered.
 - Existing Binance order-flow analytics now reject trades older than 30 seconds, reject crossed/locked books, report spread basis points and prevent signals qualifying above a 30 bps spread ceiling. Trading remains advisory and execution-disabled.
 
+### Durable orchestration and observability tranche (code added to main)
+- Added migration 0010 for user-scoped durable agent jobs, event history, trace spans and normalized evaluation scores.
+- Added authenticated orchestration APIs for idempotent job creation, priority and bounded budgets, queue listing, lease-based claims, checkpoints, retry scheduling, cancellation, result completion, trace ingestion, evaluation records and summary metrics.
+- Job claims use expiring leases and compare-and-set updates; delayed retries are stored in D1. Payload sizes, token/tool/time budgets and trace counts are bounded.
+- This is a durable queue/state and telemetry foundation, not yet a complete autonomous dispatcher: an always-on agent executor, scheduled wake-up/queue consumer, approval UX for job-level actions, trace dashboards and automated scoring workers remain.
+- Migration 0010 has not been confirmed applied remotely; readiness now requires its four tables.
+
 ## Remaining work
 
 1. Extend the isolated interpreter with persistent job workspaces, secure user-file mounts, package management, hard memory/CPU quotas and queued long-running execution.
@@ -46,8 +53,8 @@ Updated: 2026-11-29
 6. Direct inline chat image input, OCR and additional image formats/transforms. Private stored-image Q&A is implemented behind its feature gate.
 7. Live audio understanding and video transcription/understanding. Stored audio transcription is implemented behind its feature gate.
 8. Real MP4 rendering/muxing, captioning, editing and export. No video renderer or generative video model is enabled.
-9. Durable autonomous agent job orchestration with budgets, checkpoints, idempotency, cancellation, approval gates, retries and rollback/compensation.
-10. Agent evaluation dashboards and trace correlation with task-level quality metrics, latency, cost and tool-failure analytics.
+9. Complete autonomous dispatch and execution on top of the new durable queue, including job-level approval UX, execution adapters, budgets, checkpoints, idempotency, cancellation, retries and compensation.
+10. Agent evaluation dashboards, trace visualization/correlation and automated scoring workers; structured trace ingestion and score persistence now exist.
 11. Extend Binance-only trading analytics to validated FX and additional venues, add slippage/market-impact simulation and scenario evaluation, and retain strict execution locks.
 
 ## Verification status
@@ -55,7 +62,7 @@ Updated: 2026-11-29
 - Worker typecheck and tests passed on commit 9de7739e41cb0494501335b2184156022643af4c (run 46300873562), including the MCP approval-expiry regression test. The hybrid retrieval tests passed on commit a85b9a55c1fad1208c67e8c345c4b880ba67ee7a (run 46300798958).
 - Android App CI passed on commit 462318412a2d3b8c54742b62acc8d58ada37b9a4 (run 46300885437).
 - The Android APK build for that app commit is pending as run 46300885455; no APK artifact is claimed until it completes.
-- D1 migration 0009 and the Browser Run binding must be applied/activated by the Cloudflare deployment workflow.
+- D1 migrations 0009 and 0010 and the Browser Run binding must be applied/activated by the Cloudflare deployment workflow.
 - No production deployment, live Browser Run execution, or physical Android end-to-end verification is claimed.
 
 ## Free-tier and deployment boundaries
