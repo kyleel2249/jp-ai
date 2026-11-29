@@ -12,6 +12,7 @@ on:
     paths:
       - "infrastructure/terraform/**"
       - "render.yaml"
+      - "render.always-on.yaml"
       - "docs/architecture/no-cost-deployment-assessment.md"
       - ".github/workflows/infrastructure-ci.yml"
   workflow_dispatch:
