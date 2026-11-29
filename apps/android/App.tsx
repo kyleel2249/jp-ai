@@ -4,7 +4,7 @@ import {
   SafeAreaView, ScrollView, Share, StatusBar, StyleSheet, AppState, Text, TextInput, View, Modal,
 } from "react-native";
 import { onAuthStateChanged, signIn, signUp, resetPassword, logOut, firebaseConfigured, sessionIsSaved, type SessionUser } from "./src/auth";
-import { apiConfigured, listRemoteConversations, getRemoteConversation, createRemoteConversation, appendRemoteMessage, deleteRemoteConversation, renameRemoteConversation, generateAssistantResponse, dispatchAgent, listMemories, createMemory, updateMemory, deleteMemory, listProviderPresets, listProviderCredentials, addProviderCredential, updateProviderCredential, deleteProviderCredential, type SpecialistAgent, type MemoryKind, type UserMemory, type ProviderId, type ProviderPreset, type ProviderCredential } from "./src/api";
+import { apiConfigured, listRemoteConversations, getRemoteConversation, createRemoteConversation, appendRemoteMessage, deleteRemoteConversation, renameRemoteConversation, generateAssistantResponse, dispatchAgent, listMemories, createMemory, updateMemory, deleteMemory, listProviderPresets, listProviderCredentials, addProviderCredential, updateProviderCredential, deleteProviderCredential, type SpecialistAgent, type MemoryKind, type UserMemory, type ProviderId, type ProviderPreset, type ProviderCredential, type JPAlphaMode } from "./src/api";
 import { createSyncEngine, pendingCount, type SyncApi } from "./src/sync";
 import { loadConversations, saveConversations, type LocalConversation, type LocalMessage } from "./src/storage";
 
@@ -28,6 +28,7 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [selectedAgent, setSelectedAgent] = useState<SpecialistAgent>("jp_alpha");
+  const [jpAlphaMode, setJpAlphaMode] = useState<JPAlphaMode>("auto");
   const [memoryOpen, setMemoryOpen] = useState(false);
   const [providersOpen, setProvidersOpen] = useState(false);
   const [providerPresets, setProviderPresets] = useState<ProviderPreset[]>([]);
@@ -173,7 +174,7 @@ export default function App() {
         const token = await user.getIdToken();
         const answer = selectedAgent === "general"
           ? await generateAssistantResponse(token, latest.remoteId, content, messageId)
-          : await dispatchAgent(token, selectedAgent, content, latest.remoteId);
+          : await dispatchAgent(token, selectedAgent, content, latest.remoteId, jpAlphaMode);
         const remoteMessageId = "message_id" in answer ? answer.message_id : answer.id;
         const answerTime = answer.created_at || new Date().toISOString();
         update(items => items.map(item => item.id !== conversationId ? item : ({
@@ -432,7 +433,17 @@ export default function App() {
               </Pressable>
             )}
           </ScrollView>
-          <View style={styles.composer}><TextInput value={draft} onChangeText={setDraft} placeholder="Write a message…" placeholderTextColor="#777D9A" style={styles.composerInput} multiline maxLength={100000} /><Pressable accessibilityRole="button" accessibilityLabel="Send message" onPress={sendMessage} disabled={!draft.trim() || generating} style={[styles.send, (!draft.trim() || generating) && styles.disabled]}><Text style={styles.sendText}>{generating ? "…" : "↑"}</Text></Pressable></View>
+          {selectedAgent === "jp_alpha" && <View style={styles.jpAlphaModes}>
+            {(["fast", "auto", "deep", "consensus"] as JPAlphaMode[]).map(item =>
+              <Pressable key={item} accessibilityRole="button" accessibilityState={{ selected: jpAlphaMode === item }}
+                onPress={() => setJpAlphaMode(item)} style={[styles.jpAlphaMode, jpAlphaMode === item && styles.jpAlphaModeActive]}>
+                <Text style={[styles.jpAlphaModeText, jpAlphaMode === item && styles.jpAlphaModeTextActive]}>
+                  {item === "auto" ? "BALANCED" : item.toUpperCase()}
+                </Text>
+              </Pressable>
+            )}
+          </View>}
+          <View style={styles.composer}><TextInput value={draft} onChangeText={setDraft} placeholder="Message JP-Alpha…" placeholderTextColor="#777D9A" style={styles.composerInput} multiline maxLength={100000} /><Pressable accessibilityRole="button" accessibilityLabel="Send message" onPress={sendMessage} disabled={!draft.trim() || generating} style={[styles.send, (!draft.trim() || generating) && styles.disabled]}><Text style={styles.sendText}>{generating ? "…" : "↑"}</Text></Pressable></View>
         </KeyboardAvoidingView>
       )}
       <Modal visible={providersOpen} transparent animationType="slide" onRequestClose={() => { setProvidersOpen(false); setProviderKey(""); }}>
@@ -556,7 +567,7 @@ const styles = StyleSheet.create({
   notice:{marginTop:22,padding:15,borderRadius:15,backgroundColor:"#151A30",borderWidth:1,borderColor:"#2D3152"},noticeTitle:{color:"#BDB4FF",fontSize:12,fontWeight:"800"},noticeText:{color:"#969DBB",fontSize:11,lineHeight:17,marginTop:6},
   chatHead:{paddingHorizontal:20,paddingVertical:13,borderBottomWidth:1,borderBottomColor:"#202641",gap:8},back:{color:"#B7AEFF",fontSize:13,fontWeight:"700"},chatTitle:{color:"#F5F6FF",fontSize:15,fontWeight:"800"},messages:{padding:18,paddingBottom:28,flexGrow:1},message:{alignSelf:"flex-end",maxWidth:"88%",backgroundColor:"#37306F",padding:14,borderRadius:16,borderBottomRightRadius:4,marginVertical:7},messageRole:{color:"#C8BEFF",fontSize:9,fontWeight:"800",letterSpacing:1,marginBottom:6},messageText:{color:"#FFFFFF",fontSize:14,lineHeight:21},
   modalBackdrop:{flex:1,backgroundColor:"rgba(0,0,0,0.72)",justifyContent:"center",padding:24},modalCard:{backgroundColor:"#171B30",borderRadius:20,borderWidth:1,borderColor:"#3A3D65",padding:20},modalTitle:{color:"#F5F6FF",fontSize:18,fontWeight:"800",marginBottom:18},modalActions:{flexDirection:"row",justifyContent:"flex-end",gap:10},modalCancel:{paddingHorizontal:16,paddingVertical:13,borderRadius:12,backgroundColor:"#282D49"},modalCancelText:{color:"#D1D5ED",fontWeight:"700"},modalSave:{paddingHorizontal:18,paddingVertical:13,borderRadius:12,backgroundColor:"#705BEE"},
-  agentBar:{paddingHorizontal:12,paddingVertical:8,gap:8},agentChip:{borderRadius:20,borderWidth:1,borderColor:"#343A59",paddingHorizontal:12,paddingVertical:8},agentChipActive:{backgroundColor:"#30295F",borderColor:"#7869E8"},agentChipText:{fontSize:9,fontWeight:"800",color:"#858BAA",letterSpacing:0.7},agentChipTextActive:{color:"#DAD4FF"},
+  agentBar:{paddingHorizontal:12,paddingVertical:8,gap:8},jpAlphaModes:{flexDirection:"row",justifyContent:"center",gap:7,paddingHorizontal:12,paddingBottom:8},jpAlphaMode:{borderRadius:16,borderWidth:1,borderColor:"#343A59",paddingHorizontal:13,paddingVertical:7},jpAlphaModeActive:{backgroundColor:"#30295F",borderColor:"#7869E8"},jpAlphaModeText:{fontSize:9,fontWeight:"800",color:"#858BAA",letterSpacing:.5},jpAlphaModeTextActive:{color:"#DAD4FF"},agentChip:{borderRadius:20,borderWidth:1,borderColor:"#343A59",paddingHorizontal:12,paddingVertical:8},agentChipActive:{backgroundColor:"#30295F",borderColor:"#7869E8"},agentChipText:{fontSize:9,fontWeight:"800",color:"#858BAA",letterSpacing:0.7},agentChipTextActive:{color:"#DAD4FF"},
   memoryShortcut:{marginTop:14,backgroundColor:"#171B32",borderColor:"#343A5D",borderWidth:1,borderRadius:16,padding:15,flexDirection:"row",alignItems:"center",gap:12},memoryShortcutIcon:{fontSize:25,color:"#AFA4FF"},memoryShortcutTitle:{color:"#F2F0FF",fontSize:13,fontWeight:"800"},memoryShortcutSub:{color:"#969DBB",fontSize:10,marginTop:4},memoryModal:{maxHeight:"90%"},memoryHeader:{flexDirection:"row",justifyContent:"space-between",alignItems:"center"},memoryClose:{color:"#B8AEFF",fontSize:10,fontWeight:"800"},memoryKinds:{flexDirection:"row",flexWrap:"wrap",gap:7,marginBottom:10},memoryInput:{minHeight:70,maxHeight:120,borderRadius:13,backgroundColor:"#0D1122",borderWidth:1,borderColor:"#303655",padding:12,color:"#FFFFFF",fontSize:13,marginBottom:10},memoryList:{marginTop:12},memoryCard:{padding:12,borderRadius:13,backgroundColor:"#101428",borderWidth:1,borderColor:"#303655",marginBottom:8},memoryKind:{fontSize:9,fontWeight:"800",color:"#AFA4FF",letterSpacing:1},memoryActions:{flexDirection:"row",gap:14},memoryEdit:{fontSize:9,fontWeight:"800",color:"#AFA4FF"},memoryDelete:{fontSize:9,fontWeight:"800",color:"#FF8EAA"},memoryContent:{fontSize:13,color:"#E9EAF7",lineHeight:19,marginTop:8},
   composer:{flexDirection:"row",alignItems:"flex-end",gap:10,padding:13,borderTopWidth:1,borderTopColor:"#252B46",backgroundColor:"#101428"},composerInput:{flex:1,maxHeight:120,minHeight:46,borderRadius:15,backgroundColor:"#1B2038",paddingHorizontal:14,paddingTop:13,paddingBottom:11,color:"#FFFFFF",fontSize:14},send:{width:46,height:46,borderRadius:15,backgroundColor:"#705BEE",alignItems:"center",justifyContent:"center"},sendText:{color:"#FFFFFF",fontSize:24,fontWeight:"800"}
 });
