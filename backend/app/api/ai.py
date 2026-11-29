@@ -79,49 +79,83 @@ def provider_status() -> dict:
     }
 
 
-async def _complete(messages: list[dict[str, str]]) -> tuple[str, str, dict]:
+async def _complete(messages: list[dict[str, str]], db: AsyncSession | None = None,
+                   user_id: str | None = None) -> tuple[str, str, dict]:
+    """Try the user's enabled key pool in default-first order, then server fallback.
+
+    Keys are decrypted only in process memory, never logged or returned. A failed key
+    is skipped for this request; the next configured key is attempted.
+    """
     settings = get_settings()
-    if not provider_status()["enabled"]:
+    candidates: list[dict] = []
+    if db is not None and user_id:
+        from app.api.provider_keys import decrypt_provider_key
+        from app.db.models import ProviderCredential
+        rows = (await db.execute(select(ProviderCredential).where(
+            ProviderCredential.user_id == user_id,
+            ProviderCredential.enabled.is_(True),
+        ).order_by(ProviderCredential.is_default.desc(), ProviderCredential.created_at.asc()))).scalars().all()
+        for row in rows:
+            try:
+                candidates.append({"provider": row.provider, "key": decrypt_provider_key(row.encrypted_key),
+                                   "model": row.model, "base_url": row.base_url, "row": row})
+            except Exception as exc:  # corrupt ciphertext or missing encryption configuration
+                logger.error("Provider credential could not be decrypted id=%s error=%s",
+                             row.id, type(exc).__name__)
+    if settings.ai_api_key and settings.ai_model:
+        candidates.append({"provider": settings.ai_provider, "key": settings.ai_api_key,
+                           "model": settings.ai_model, "base_url": settings.ai_base_url, "row": None})
+    if not settings.ai_enabled or not candidates:
         raise HTTPException(status_code=503, detail={
             "code": "AI_PROVIDER_UNAVAILABLE",
-            "message": "AI responses are not configured on this server. Your message is still saved locally.",
+            "message": "No enabled AI provider key is configured. Add a provider key or configure the server.",
         })
-    endpoint = settings.ai_base_url.rstrip("/") + "/chat/completions"
-    headers = {"Authorization": f"Bearer {settings.ai_api_key}", "Content-Type": "application/json"}
-    payload = {
-        "model": settings.ai_model,
-        "messages": messages,
-        "temperature": 0.4,
-        "max_tokens": settings.ai_max_output_tokens,
-        "stream": False,
-    }
-    try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(45.0, connect=8.0)) as client:
-            response = await client.post(endpoint, headers=headers, json=payload)
-            response.raise_for_status()
-            data = response.json()
-        content = data["choices"][0]["message"]["content"]
-        if not isinstance(content, str) or not content.strip():
-            raise ValueError("Provider returned an empty response")
-        usage = data.get("usage") or {}
-        return content.strip(), payload["model"], {
-            "prompt_tokens": int(usage.get("prompt_tokens") or 0),
-            "completion_tokens": int(usage.get("completion_tokens") or 0),
-            "total_tokens": int(usage.get("total_tokens") or 0),
-        }
-    except httpx.TimeoutException as exc:
-        logger.warning("AI provider timeout")
+    last_status = 0
+    for candidate in candidates:
+        endpoint = candidate["base_url"].rstrip("/") + "/chat/completions"
+        headers = {"Authorization": f"Bearer {candidate['key']}", "Content-Type": "application/json"}
+        payload = {"model": candidate["model"], "messages": messages, "temperature": 0.4,
+                   "max_tokens": settings.ai_max_output_tokens, "stream": False}
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(45.0, connect=8.0)) as client:
+                response = await client.post(endpoint, headers=headers, json=payload)
+                response.raise_for_status()
+                data = response.json()
+            content = data["choices"][0]["message"]["content"]
+            if not isinstance(content, str) or not content.strip():
+                raise ValueError("Provider returned an empty response")
+            usage = data.get("usage") or {}
+            row = candidate.get("row")
+            if row is not None:
+                row.last_used_at = __import__("datetime").datetime.now(__import__("datetime").UTC)
+            return content.strip(), payload["model"], {
+                "prompt_tokens": int(usage.get("prompt_tokens") or 0),
+                "completion_tokens": int(usage.get("completion_tokens") or 0),
+                "total_tokens": int(usage.get("total_tokens") or 0),
+            }
+        except httpx.TimeoutException:
+            logger.warning("AI provider timeout provider=%s", candidate["provider"])
+            last_status = 504
+        except httpx.HTTPStatusError as exc:
+            last_status = exc.response.status_code
+            logger.warning("AI provider rejected request provider=%s status=%s",
+                           candidate["provider"], last_status)
+            # Invalid credentials, rate limits and transient upstream failures may be
+            # isolated to one key. Try the next key/provider without exposing details.
+            if last_status not in {401, 403, 408, 429} and last_status < 500:
+                break
+        except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
+            logger.warning("AI provider response invalid provider=%s error=%s",
+                           candidate["provider"], type(exc).__name__)
+            last_status = 502
+    if last_status == 504:
         raise HTTPException(status_code=504, detail={"code": "AI_PROVIDER_TIMEOUT",
-                            "message": "The AI provider took too long. Please retry."}) from exc
-    except httpx.HTTPStatusError as exc:
-        logger.warning("AI provider rejected request status=%s", exc.response.status_code)
-        status = 429 if exc.response.status_code == 429 else 502
-        raise HTTPException(status_code=status, detail={"code": "AI_PROVIDER_ERROR",
-                            "message": "The AI provider could not complete this request."}) from exc
-    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
-        logger.warning("AI provider response was invalid (%s)", type(exc).__name__)
-        raise HTTPException(status_code=502, detail={"code": "AI_PROVIDER_INVALID_RESPONSE",
-                            "message": "The AI provider returned an invalid response."}) from exc
+                            "message": "All configured AI keys timed out. Please retry."})
+    if last_status == 429:
+        raise HTTPException(status_code=429, detail={"code": "AI_PROVIDER_RATE_LIMITED",
+                            "message": "All available provider keys are rate-limited. Please retry later."})
+    raise HTTPException(status_code=502, detail={"code": "AI_PROVIDER_ERROR",
+                        "message": "No configured AI provider key could complete this request."})
 
 
 @router.get("/status")
@@ -167,7 +201,7 @@ async def generate(payload: GenerateRequest, request: Request,
     messages.extend({"role": item.role, "content": item.content}
                     for item in history if item.role in {"user", "assistant"})
     async def operation() -> dict:
-        content, model_name, usage = await _complete(messages)
+        content, model_name, usage = await _complete(messages, db, user["uid"])
         assistant = Message(
             conversation_id=conversation.id,
             user_id=user["uid"],
