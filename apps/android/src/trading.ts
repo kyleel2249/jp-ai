@@ -156,4 +156,6 @@ export const tradingApi = {
   trades: async (t: string, id: string) => (await call<{ items: Trade[] }>(t, `${botPath(id)}/trades?limit=20`)).items,
   backtest: (t: string, body: MarketPayload & { walk_forward: boolean }) =>
     call<BacktestResult>(t, "/backtest", body, {}, 60_000),
+  analyze: (t: string, body: MarketPayload & { risk_pct: number }) =>
+    call<IndicatorReport>(t, "/indicators/analyze", body, {}, 30_000),
 };
