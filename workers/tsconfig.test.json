@@ -5,8 +5,9 @@
     "moduleResolution": "Node",
     "strict": true,
     "skipLibCheck": true,
+    "types": ["./worker-configuration.d.ts"],
     "outDir": ".test-dist",
     "rootDir": "src"
   },
-  "include": ["src/engine.ts"]
+  "include": ["src/engine.ts", "src/paper-api.ts"]
 }
