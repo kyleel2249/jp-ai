@@ -27,7 +27,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22.13.0"
-      - run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
+      - run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - run: npm ci
       - name: Audit dependencies (fail on high or critical)
         run: npm audit --audit-level=high
       - run: npx expo install --check
