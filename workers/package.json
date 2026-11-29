@@ -5,10 +5,11 @@
   "scripts": {
     "dev": "wrangler dev",
     "generate-types": "wrangler types",
-    "typecheck": "npm run generate-types && tsc --noEmit",
+    "typecheck": "npm run generate-types && tsc --noEmit && npm test",
     "deploy": "wrangler deploy",
     "db:local": "wrangler d1 migrations apply jopearl-ai --local",
-    "db:remote": "wrangler d1 migrations apply jopearl-ai --remote"
+    "db:remote": "wrangler d1 migrations apply jopearl-ai --remote",
+    "test": "tsc -p tsconfig.test.json && node --test tests/*.test.cjs"
   },
   "devDependencies": {
     "typescript": "^5.9.3",
