@@ -1,10 +1,10 @@
 from types import SimpleNamespace
 from unittest.mock import patch
 
-import pytest
 from fastapi import HTTPException
+import pytest
 
-from app.api.ai import _UserWindow, _complete, provider_status
+from app.api.ai import _complete, _UserWindow, provider_status
 
 
 def test_ai_gateway_is_disabled_without_provider_secret():
@@ -50,8 +50,7 @@ async def test_gateway_fails_closed_when_provider_is_not_configured():
         ai_enabled=False, ai_api_key="", ai_model="", ai_provider="openai-compatible",
         ai_base_url="https://api.example.com/v1",
     )
-    with patch("app.api.ai.get_settings", return_value=settings):
-        with pytest.raises(HTTPException) as error:
-            await _complete([{"role": "user", "content": "Hello"}])
+    with patch("app.api.ai.get_settings", return_value=settings), pytest.raises(HTTPException) as error:
+        await _complete([{"role": "user", "content": "Hello"}])
     assert error.value.status_code == 503
     assert error.value.detail["code"] == "AI_PROVIDER_UNAVAILABLE"
