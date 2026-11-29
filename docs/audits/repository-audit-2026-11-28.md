@@ -57,3 +57,24 @@ The strict $0 rule is a hard architecture constraint. No billing account, paid c
 ## $0 guardrail
 
 Never attach billing or use pay-as-you-go services. If a free quota is exhausted, pause the affected feature and explain why. Do not silently upgrade, bill, or claim unlimited free inference/storage.
+
+## Follow-up audit — 2026-11-29
+
+Re-ran every suite from a clean clone: backend (pytest, ruff), Cloudflare Worker (tsc, node tests), Android (tsc, node tests, `npm ci`), plus YAML validation of all workflows/compose files and a secret-pattern scan of tracked files (none found).
+
+| Area | Finding | Cause | Resolution |
+|---|---|---|---|
+| Backend test | `test_conversation_create_validates_title` returned 503 instead of 422. | Route dependencies (database session) resolve before body validation; the test predated the DB dependency and ran with no database configured. | Test now overrides `get_db_session` with a stub so the validation path is exercised. Behaviour of the API is unchanged. |
+| Android lockfile | `npm ci` failed: `expo-document-picker`, `expo-file-system`, `expo-image-manipulator`, `expo-sharing` missing from `package-lock.json`. | Dependencies were added to `package.json` without refreshing the lock. | Lockfile regenerated; `npm ci`, typecheck (clean) and 38 tests pass. |
+| Worker lockfile | `workers/` had no committed lockfile (CI generated one each run). | Non-reproducible installs. | `package-lock.json` committed; generated files (`worker-configuration.d.ts`, `.test-dist`, `*.egg-info`) added to `.gitignore`. |
+| Browser worker | Expired sessions closed only the browser context, leaking Chromium and Playwright processes. | `owned()` cleanup differed from the create/close paths. | One `dispose()` helper releases context, browser and Playwright (each step best-effort) and is used everywhere. |
+| Browser worker | URL guard called blocking `socket.getaddrinfo` on the event loop, including for every sub-request. | Sync helper used inside async handlers and the Playwright route guard. | `safe_url_async()` runs the check in a worker thread. |
+| Browser worker | Non-numeric scroll distance caused HTTP 500. | Unvalidated `int()`. | Returns 422 `scroll_distance_must_be_integer`. |
+| Browser worker CI | Image was built and pushed with no tests. | No test job existed. | Added 12 unit tests (URL guard, allowlist, private-DNS blocking, session cleanup, owner isolation) and a CI step that runs them before the build. |
+| Media renderer | Unused `time` import. | Dead import. | Removed. |
+
+### Known limitations (not changed)
+- The browser worker validates DNS before navigation, but Chromium resolves again, so a DNS-rebinding window remains; run it on an isolated network without access to internal services.
+- Session creation holds a global lock during browser launch and first navigation (up to ~20 s), which serialises session creation.
+- `services/*` contain remaining stylistic ruff findings and are not covered by repository lint CI.
+- Media renderer checks only the host allowlist (redirects disabled); it does not re-check resolved IPs.

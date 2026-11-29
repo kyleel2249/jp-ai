@@ -1,4 +1,4 @@
-import os, re, secrets, subprocess, tempfile, threading, time
+import os, re, secrets, subprocess, tempfile, threading
 from pathlib import Path
 from urllib.parse import urlparse
 import boto3, requests

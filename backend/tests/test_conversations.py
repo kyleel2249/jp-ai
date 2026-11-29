@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from app.api.conversations import ConversationCreate, ConversationUpdate, MessageCreate
+from app.db.session import get_db_session
 from app.main import app
 from app.security.auth import require_user
 
@@ -20,6 +21,13 @@ def test_conversation_create_validates_title():
     app.dependency_overrides[require_user] = lambda: {
         "uid": "test-user", "email": "test@example.com", "email_verified": True
     }
+
+    # Dependencies resolve before body validation; stub the session so the 422 path is reached
+    # without a configured database (the real session dependency answers 503 when unset).
+    async def _stub_session():
+        yield None
+
+    app.dependency_overrides[get_db_session] = _stub_session
     try:
         response = client.post("/api/v1/conversations", json={"title": ""})
         assert response.status_code == 422

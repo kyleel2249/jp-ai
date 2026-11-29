@@ -1,6 +1,5 @@
 import os,re,secrets,asyncio,ipaddress,socket
 from urllib.parse import urlparse
-from datetime import datetime,timezone
 from fastapi import FastAPI,Header,HTTPException
 from pydantic import BaseModel,Field
 from playwright.async_api import async_playwright
@@ -32,11 +31,21 @@ def safe_url(raw:str):
     except socket.gaierror: raise HTTPException(422,"host_dns_resolution_failed")
     return u.geturl()
 
+async def dispose(session:dict):
+    """Release every browser resource of a session, even if one step fails."""
+    for key,method in (("context","close"),("browser","close"),("playwright","stop")):
+        try: await getattr(session[key],method)()
+        except Exception: pass  # noqa: BLE001,S110 - best-effort cleanup; keep releasing the rest
+
+async def safe_url_async(raw:str):
+    """DNS resolution is blocking, so keep it off the event loop."""
+    return await asyncio.to_thread(safe_url,raw)
+
 async def owned(session_id:str,owner:str):
     s=sessions.get(session_id)
     if not s or s["owner"]!=owner: raise HTTPException(404,"session_not_found")
     if s["expires"]<asyncio.get_running_loop().time():
-        await s["context"].close();sessions.pop(session_id,None);raise HTTPException(410,"session_expired")
+        sessions.pop(session_id,None);await dispose(s);raise HTTPException(410,"session_expired")
     return s
 
 async def screenshot(page):
@@ -60,12 +69,12 @@ async def health(): return {"status":"ok","service":"jopearl-browser-worker","se
 
 @app.post("/v1/sessions")
 async def create(body:Create,authorization:str=Header(default="")):
-    auth(authorization);target=safe_url(body.url)
+    auth(authorization);target=await safe_url_async(body.url)
     async with lock:
         tick=asyncio.get_running_loop().time()
         for expired_id,expired in list(sessions.items()):
             if expired["expires"]<=tick:
-                await expired["context"].close();await expired["browser"].close();await expired["playwright"].stop();sessions.pop(expired_id,None)
+                sessions.pop(expired_id,None);await dispose(expired)
         active=sum(1 for x in sessions.values() if x["owner"]==body.owner_id)
         if len(sessions)>=8: raise HTTPException(429,"global_browser_session_limit")
         if active>=2: raise HTTPException(429,"per_user_browser_session_limit")
@@ -73,7 +82,7 @@ async def create(body:Create,authorization:str=Header(default="")):
         browser=await p.chromium.launch(headless=True,args=["--disable-dev-shm-usage"])
         context=await browser.new_context(viewport={"width":1280,"height":800},accept_downloads=False,service_workers="block")
         async def guard(route):
-            try: safe_url(route.request.url);await route.continue_()
+            try: await safe_url_async(route.request.url);await route.continue_()
             except Exception: await route.abort("blockedbyclient")
         await context.route("**/*",guard)
         page=await context.new_page();page.set_default_timeout(8000);page.set_default_navigation_timeout(20000)
@@ -95,7 +104,7 @@ async def act(sid:str,body:Action,authorization:str=Header(default="")):
     auth(authorization);s=await owned(sid,body.owner_id);p=s["page"]
     if s["handoff"]: raise HTTPException(409,"session_waiting_for_human")
     if body.action=="navigate":
-        target=safe_url(body.url or "");await p.goto(target,wait_until="domcontentloaded",timeout=20000)
+        target=await safe_url_async(body.url or "");await p.goto(target,wait_until="domcontentloaded",timeout=20000)
     elif body.action=="click":
         if not body.selector: raise HTTPException(422,"selector_required")
         locator=p.locator(body.selector).first
@@ -116,7 +125,9 @@ async def act(sid:str,body:Action,authorization:str=Header(default="")):
         if SENSITIVE_FIELD.search(str(attrs)): raise HTTPException(403,"sensitive_credential_fields_blocked")
         await field.fill(body.text)
     elif body.action=="scroll":
-        await p.evaluate("y => window.scrollBy(0, Math.max(-1000, Math.min(1000, Number(y)||0)))",int(body.text or "500"))
+        try: distance=int(body.text or "500")
+        except ValueError: raise HTTPException(422,"scroll_distance_must_be_integer") from None
+        await p.evaluate("y => window.scrollBy(0, Math.max(-1000, Math.min(1000, Number(y)||0)))",distance)
     elif body.action=="screenshot":
         pass
     else: raise HTTPException(422,"unsupported_browser_action")
@@ -135,7 +146,7 @@ async def approve(sid:str,body:Action,authorization:str=Header(default="")):
     if body.action not in ("click","type","navigate","screenshot"): raise HTTPException(422,"unsupported_approved_action")
     s["handoff"]=False;s["approval_id"]=None
     p=s["page"]
-    if body.action=="navigate": await p.goto(safe_url(body.url or ""),wait_until="domcontentloaded",timeout=20000)
+    if body.action=="navigate": await p.goto(await safe_url_async(body.url or ""),wait_until="domcontentloaded",timeout=20000)
     elif body.action=="type":
         if not body.selector or body.text is None or len(body.text)>4000: raise HTTPException(422,"invalid_approved_type")
         field=p.locator(body.selector).first
@@ -150,5 +161,5 @@ async def approve(sid:str,body:Action,authorization:str=Header(default="")):
 
 @app.delete("/v1/sessions/{sid}")
 async def close(sid:str,owner_id:str,authorization:str=Header(default="")):
-    auth(authorization);s=await owned(sid,owner_id);await s["context"].close();await s["browser"].close();await s["playwright"].stop();sessions.pop(sid,None)
+    auth(authorization);s=await owned(sid,owner_id);sessions.pop(sid,None);await dispose(s)
     return {"status":"closed"}

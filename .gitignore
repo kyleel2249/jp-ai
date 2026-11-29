@@ -17,3 +17,8 @@ apps/android/google-services.json
 .test-build/
 
 apps/android/src/google-services.json
+
+.test-dist/
+*.egg-info/
+workers/worker-configuration.d.ts
+workers/.wrangler/
