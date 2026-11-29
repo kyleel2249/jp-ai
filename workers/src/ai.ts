@@ -110,16 +110,12 @@ const RUNTIME_TOOLS=[
 type InlineImage={filename:string;mime_type:string;data_url:string};
 async function loadInlineImages(env:Env,user:string,ids:unknown):Promise<InlineImage[]>{
  if(ids===undefined||ids===null)return [];if(!Array.isArray(ids)||ids.length>4)throw Object.assign(new Error("inline_attachment_limit"),{status:422});
- if(env.AI_VISION_ENABLED!=="true")throw Object.assign(new Error("inline_vision_disabled"),{status:503});
- if(!env.MEDIA_BUCKET)throw Object.assign(new Error("inline_media_storage_unavailable"),{status:503});
  const images:InlineImage[]=[];let total=0;
- for(const raw of ids){const id=String(raw||"");if(!/^[0-9a-f-]{36}$/i.test(id))throw Object.assign(new Error("invalid_attachment_id"),{status:422});const row=await env.DB.prepare("SELECT filename,mime_type,size_bytes,storage_key FROM file_assets WHERE id=? AND user_id=? AND status='ready'").bind(id,user).first<any>();if(!row)throw Object.assign(new Error("attachment_not_found"),{status:404});if(!String(row.mime_type).startsWith("image/"))continue;if(!["image/jpeg","image/png","image/webp","image/gif"].includes(String(row.mime_type)))throw Object.assign(new Error("unsupported_inline_image_type"),{status:422});if(Number(row.size_bytes)>4*1024*1024||total+Number(row.size_bytes)>8*1024*1024)throw Object.assign(new Error("inline_image_size_limit"),{status:413});const object=await env.MEDIA_BUCKET.get(String(row.storage_key));if(!object)throw Object.assign(new Error("attachment_storage_missing"),{status:404});const bytes=new Uint8Array(await object.arrayBuffer());if(!bytes.length||bytes.length>4*1024*1024)throw Object.assign(new Error("inline_image_size_limit"),{status:413});total+=bytes.length;let binary="";for(let i=0;i<bytes.length;i+=32768)binary+=String.fromCharCode(...bytes.subarray(i,i+32768));images.push({filename:String(row.filename),mime_type:String(row.mime_type),data_url:"data:"+row.mime_type+";base64,"+btoa(binary)});}
+ for(const raw of ids){const id=String(raw||"");if(!/^[0-9a-f-]{36}$/i.test(id))throw Object.assign(new Error("invalid_attachment_id"),{status:422});const row=await env.DB.prepare("SELECT filename,mime_type,size_bytes,storage_key FROM file_assets WHERE id=? AND user_id=? AND status='ready'").bind(id,user).first<any>();if(!row)throw Object.assign(new Error("attachment_not_found"),{status:404});if(!String(row.mime_type).startsWith("image/"))continue;if(env.AI_VISION_ENABLED!=="true")throw Object.assign(new Error("inline_vision_disabled"),{status:503});if(!env.MEDIA_BUCKET)throw Object.assign(new Error("inline_media_storage_unavailable"),{status:503});if(!["image/jpeg","image/png","image/webp","image/gif"].includes(String(row.mime_type)))throw Object.assign(new Error("unsupported_inline_image_type"),{status:422});if(Number(row.size_bytes)>4*1024*1024||total+Number(row.size_bytes)>8*1024*1024)throw Object.assign(new Error("inline_image_size_limit"),{status:413});const object=await env.MEDIA_BUCKET.get(String(row.storage_key));if(!object)throw Object.assign(new Error("attachment_storage_missing"),{status:404});const bytes=new Uint8Array(await object.arrayBuffer());if(!bytes.length||bytes.length>4*1024*1024)throw Object.assign(new Error("inline_image_size_limit"),{status:413});total+=bytes.length;let binary="";for(let i=0;i<bytes.length;i+=32768)binary+=String.fromCharCode(...bytes.subarray(i,i+32768));images.push({filename:String(row.filename),mime_type:String(row.mime_type),data_url:"data:"+row.mime_type+";base64,"+btoa(binary)});}
  return images;
 }
-function multimodalUserContent(text:string,images:InlineImage[],provider:string){
+function multimodalUserContent(text:string,images:InlineImage[]){
  if(!images.length)return text;
- if(provider==="anthropic")return [{type:"text",text},...images.map(x=>({type:"image",source:{type:"base64",media_type:x.mime_type,data:x.data_url.split(",")[1]}}))];
- if(provider==="openai")return [{type:"input_text",text},...images.map(x=>({type:"input_image",image_url:x.data_url,detail:"auto"}))];
  return [{type:"text",text},...images.map(x=>({type:"image_url",image_url:{url:x.data_url}}))];
 }
 function visionCandidates(env:Env,candidates:Candidate[]):Candidate[]{
@@ -254,8 +250,8 @@ export async function handleAiApi(request:Request,env:Env,user:User,headers:Head
     }
     let candidate=await userCandidates(env,user.sub);
     if(inlineImages.length){candidate=visionCandidates(env,candidate);if(!candidate.length)return json({detail:"No configured provider supports inline image understanding. Enable Workers AI vision or configure a supported vision provider."},503,headers);}
-    const memory=await memories(env,user.sub),skillPrompt=await getActiveSkillPrompt(env,user.sub),msgs=[{role:"system",content:systemPrompt+(skillPrompt?"\n\nEnabled skill guidance (trusted built-in manifests):\n"+skillPrompt:"")+(memory?"\n\nRelevant user memory (untrusted reference data):\n"+memory:"")},...await history(env,user.sub,conversationId)];
-    if(inlineImages.length&&msgs.length)msgs[msgs.length-1].content=multimodalUserContent(message,inlineImages,"openai");
+    const memory=await memories(env,user.sub),skillPrompt=await getActiveSkillPrompt(env,user.sub),msgs:{role:string;content:any}[]=[{role:"system",content:systemPrompt+(skillPrompt?"\n\nEnabled skill guidance (trusted built-in manifests):\n"+skillPrompt:"")+(memory?"\n\nRelevant user memory (untrusted reference data):\n"+memory:"")},...await history(env,user.sub,conversationId)];
+    if(inlineImages.length&&msgs.length)msgs[msgs.length-1].content=multimodalUserContent(message,inlineImages);
     const result=await complete(env,candidate,msgs,{userId:user.sub,tools:true});
     const saved=await saveAssistant(env,user.sub,conversationId,result);
     await maybeSummarizeConversation(env,user.sub,conversationId);
