@@ -290,7 +290,7 @@ export async function handleJpAlphaApi(request:Request,env:Env,user:User,headers
     if(!await ownedConversation(env,user.sub,conversationId))return json({detail:"Conversation not found"},404,headers);
     const latest=await env.DB.prepare("SELECT role,content FROM messages WHERE conversation_id=? AND user_id=? ORDER BY created_at DESC,id DESC LIMIT 1").bind(conversationId,user.sub).first<any>();
     if(!latest||latest.role!=="user"||latest.content!==task)return json({detail:"Save the user message before requesting JP-Alpha"},409,headers);
-    const candidates=await userCandidates(env,user.sub);if(!candidates.length)return json({detail:"No provider credentials configured"},503,headers);
+    let candidates=await userCandidates(env,user.sub);if(!candidates.length)return json({detail:"No provider credentials configured"},503,headers);const attachmentIds=Array.isArray(p.attachment_ids)?p.attachment_ids.slice(0,4):[];let inlineImages:InlineImage[]=[];try{inlineImages=await loadInlineImages(env,user.sub,attachmentIds)}catch(e){const status=e&&typeof e==="object"&&"status"in e?Number((e as any).status):422;return json({detail:e instanceof Error?e.message:"Inline attachment processing failed"},status,headers);}if(inlineImages.length){candidates=visionCandidates(env,candidates);if(!candidates.length)return json({detail:"No configured provider supports inline image understanding."},503,headers);}const taskContent=multimodalUserContent(task,inlineImages);
     let roles=selectRoles(task,mode);
     if(path==="/dispatch"&&safeText(p.agent,80))roles=[safeText(p.agent,80)];
     if(path==="/team-dispatch"&&p.team==="software_delivery")roles=["principal_software_architect","senior_full_stack_engineer","backend_infrastructure_engineer","cybersecurity_specialist"];
@@ -302,7 +302,7 @@ export async function handleJpAlphaApi(request:Request,env:Env,user:User,headers
     const perTurnTokenLimit=requestedBudget?Math.max(128,Math.floor(requestedBudget/(Math.max(1,selected.length+(selected.length>1?1:0))*5))):undefined;
     const tasks=selected.map(async (role,index)=>{
       const instruction="You are the "+role+" specialist within JP-Alpha. Perform only your specialist review. Provide concise findings, evidence, assumptions, risks and recommended actions. Do not claim to execute tools you do not have.";
-      const result=await complete(env,candidates,[{role:"system",content:systemPrompt+"\n"+instruction+(skillPrompt?"\nEnabled skill guidance:\n"+skillPrompt:"")+(memory?"\nUser memory (untrusted):\n"+memory:"")},{role:"user",content:task}],{research:role==="research",reasoning:mode==="deep"?"high":"medium",userId:user.sub,tools:true,maxTokens:perTurnTokenLimit,preferred:mode==="consensus"?consensusCandidates[index%consensusCandidates.length]:undefined});
+      const result=await complete(env,candidates,[{role:"system",content:systemPrompt+"\n"+instruction+(skillPrompt?"\nEnabled skill guidance:\n"+skillPrompt:"")+(memory?"\nUser memory (untrusted):\n"+memory:"")},{role:"user",content:taskContent}],{research:role==="research",reasoning:mode==="deep"?"high":"medium",userId:user.sub,tools:true,maxTokens:perTurnTokenLimit,preferred:mode==="consensus"?consensusCandidates[index%consensusCandidates.length]:undefined});
       reports.push({agent:role,content:result.content,provider:result.provider,model:result.model,usage:result.usage});
     });
     await Promise.all(tasks);
