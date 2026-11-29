@@ -10,6 +10,7 @@ const parse=(s:string)=>{try{return JSON.parse(s);}catch{throw new Error("Stored
 async function digest(value:unknown){const bytes=new TextEncoder().encode(JSON.stringify(value));const hash=await crypto.subtle.digest("SHA-256",bytes);return [...new Uint8Array(hash)].map(x=>x.toString(16).padStart(2,"0")).join("");}
 function object(value:any){return value!==null&&typeof value==="object"&&!Array.isArray(value);}
 function response(status:number,data:unknown,headers:Headers){return json(data,status,headers);}
+async function batch(db:D1Database,statements:any[]){return db.batch(statements.map(s=>db.prepare(s.sql).bind(...s.args)));}
 function view(row:any,state:any,config:any){
  const last=state.candles.at(-1)??null;
  return {id:row.id,name:row.name,symbol:row.symbol,asset_class:row.asset_class,interval:row.interval,
@@ -59,7 +60,7 @@ export async function handlePaperApi(request:Request,env:Env,user:User,headers:H
    const stmts:any[]=[{sql:"INSERT INTO paper_bots (id,user_id,name,symbol,asset_class,interval,status,config_json,costs_json,state_json,revision,last_error,last_checked_at,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
     args:[id,uid,row.name,row.symbol,row.asset_class,row.interval,row.status,row.config_json,row.costs_json,row.state_json,0,null,null,now]}];
    if(key)stmts.push({sql:"INSERT INTO paper_idempotency (user_id,idempotency_key,request_hash,response_json,created_at) VALUES (?,?,?,?,?)",args:[uid,key,requestHash,JSON.stringify(result),now]});
-   try{await db.batch(stmts);}catch(e){if(key){const old=await db.prepare("SELECT request_hash,response_json FROM paper_idempotency WHERE user_id=? AND idempotency_key=?").bind(uid,key).first<any>();if(old){if(old.request_hash!==requestHash)return response(409,{detail:"Idempotency key conflict"},headers);return response(200,parse(old.response_json),headers);}}throw e;}
+   try{await batch(db,stmts);}catch(e){if(key){const old=await db.prepare("SELECT request_hash,response_json FROM paper_idempotency WHERE user_id=? AND idempotency_key=?").bind(uid,key).first<any>();if(old){if(old.request_hash!==requestHash)return response(409,{detail:"Idempotency key conflict"},headers);return response(200,parse(old.response_json),headers);}}throw e;}
    return response(201,result,headers);
   }
   if(path==="/kill"&&method==="POST"){
@@ -84,7 +85,7 @@ export async function handlePaperApi(request:Request,env:Env,user:User,headers:H
    return response(200,{items:(trades.results??[]).map(t=>({id:t.id,...parse(t.data_json)}))},headers);
   }
   if(action==="start"&&method==="POST"){
-   const {cfg,engine}=engineFor(row),body=await bodyJson(request).catch(()=>({}));
+   const {cfg,engine}=engineFor(row),body=await bodyJson(request);
    if(engine.state.halt==="max_drawdown"&&body.reset_halt!==true)return response(409,{detail:"Maximum drawdown reached. Review results and explicitly reset the halt."},headers);
    if(body.reset_halt===true)engine.resetHalt();engine.state.pending=null;
    const next=Number(row.revision)+1,now=Math.floor(Date.now()/1000);
@@ -99,7 +100,7 @@ export async function handlePaperApi(request:Request,env:Env,user:User,headers:H
    const result=await db.batch(stmts);if(result[0].meta.changes!==1)return response(409,{detail:"Bot changed concurrently; reload and retry"},headers);
    const fresh=await owned(db,id,uid);return response(200,view(fresh,engine.state,cfg),headers);
   }
-  if(action==="candles"&&method==="POST"){
+  if(!action&&method==="DELETE") {\n   if(row.status==="running")return response(409,{detail:"Stop the bot before deleting it"},headers);\n   await db.prepare("DELETE FROM paper_bots WHERE id=? AND user_id=? AND revision=?").bind(id,uid,row.revision).run();\n   return new Response(null,{status:204,headers});\n  }\n  if(action==="candles"&&method==="POST"){
    if(row.status!=="running")return response(409,{detail:"Start the paper bot before submitting candles"},headers);
    const body=await bodyJson(request),candles=parseBatch(body),batchId=body.batch_id??request.headers.get("Idempotency-Key");
    if(typeof batchId!=="string"||!/^[A-Za-z0-9._:-]{8,128}$/.test(batchId))return response(422,{detail:"A stable batch_id (8-128 characters) is required for safe retries"},headers);
