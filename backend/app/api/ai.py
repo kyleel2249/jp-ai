@@ -17,11 +17,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.conversations import _owned_conversation
 from app.core.config import get_settings
 from app.db.models import Message
 from app.db.session import get_db_session
 from app.security.auth import require_user
-from app.api.conversations import _owned_conversation
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/ai", tags=["intelligence"])
