@@ -66,12 +66,24 @@ test("file download is private and returns attachment security headers",async()=
 test("file deletion is owner-scoped and removes only that file's indexed chunks",async()=>{
  const row={id:"11111111-1111-4111-8111-111111111111",user_id:"user-a",filename:"same-name.md",storage_key:"users/user-a/file"};
  const calls=[],deleted=[];
- const database={prepare(sql){return {sql,args:[],bind(...args){this.args=args;return this;},async first(){return row;},async run(){calls.push({sql,args:this.args});return {success:true};}}}};
+ const database={prepare(sql){return {sql,args:[],bind(...args){this.args=args;return this;},async first(){return row;},async all(){return {results:[{id:"chunk-1"},{id:"chunk-2"}]};},async run(){calls.push({sql,args:this.args});return {success:true};}}}};
  const response=await handleRuntimeApi(new Request("https://worker.test/api/v1/runtime/files/"+row.id,{method:"DELETE"}),{DB:database,MEDIA_BUCKET:{delete:async key=>deleted.push(key)}},{sub:"user-a"},new Headers());
  assert.equal(response.status,204);
  assert.deepEqual(deleted,[row.storage_key]);
  assert.ok(calls.some(x=>x.sql.includes("chunk_id IN (SELECT id FROM knowledge_chunks WHERE file_id=? AND user_id=?)")));
  assert.ok(!calls.some(x=>x.sql.includes("DELETE FROM knowledge_chunks_fts WHERE user_id=? AND source=?")));
+});
+test("file deletion also removes the user's Vectorize embeddings before storage cleanup",async()=>{
+ const row={id:"11111111-1111-4111-8111-111111111111",user_id:"user-a",filename:"vector.md",storage_key:"users/user-a/vector"},removed=[],deleted=[];
+ const database={prepare(sql){return {bind(){return this;},async first(){return row;},async all(){return {results:[{id:"chunk-a"},{id:"chunk-b"}]};},async run(){return {success:true};}}}};
+ const response=await handleRuntimeApi(new Request("https://worker.test/api/v1/runtime/files/"+row.id,{method:"DELETE"}),{DB:database,MEDIA_BUCKET:{delete:async key=>deleted.push(key)},VECTORIZE:{deleteByIds:async ids=>removed.push(...ids)}},{sub:"user-a"},new Headers());
+ assert.equal(response.status,204);assert.deepEqual(removed,["chunk-a","chunk-b"]);assert.deepEqual(deleted,[row.storage_key]);
+});
+test("file deletion fails closed when Vectorize cleanup fails",async()=>{
+ const row={id:"11111111-1111-4111-8111-111111111111",user_id:"user-a",filename:"vector.md",storage_key:"users/user-a/vector"};let deleted=false;
+ const database={prepare(sql){return {bind(){return this;},async first(){return row;},async all(){return {results:[{id:"chunk-a"}]};},async run(){return {success:true};}}}};
+ const response=await handleRuntimeApi(new Request("https://worker.test/api/v1/runtime/files/"+row.id,{method:"DELETE"}),{DB:database,MEDIA_BUCKET:{delete:async()=>{deleted=true;}},VECTORIZE:{deleteByIds:async()=>{throw new Error("index unavailable");}}},{sub:"user-a"},new Headers());
+ assert.equal(response.status,503);assert.equal(deleted,false);
 });
 test("file deletion does not reveal or remove another user's file",async()=>{
  let deleted=false;
