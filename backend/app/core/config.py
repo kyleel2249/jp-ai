@@ -17,10 +17,10 @@ class Settings(BaseSettings):
     max_body_bytes: int = 1_500_000
     # AI remains disabled by default. Provider credentials must never enter the Android build.
     ai_enabled: bool = False
-    ai_provider: str = "openai-compatible"
+    ai_provider: str = "groq"
     ai_api_key: str = ""
-    ai_base_url: str = "https://api.openai.com/v1"
-    ai_model: str = ""
+    ai_base_url: str = "https://api.groq.com/openai/v1"
+    ai_model: str = "openai/gpt-oss-20b"
     ai_max_output_tokens: int = Field(default=1200, ge=64, le=8192)
     ai_requests_per_minute: int = Field(default=5, ge=1, le=60)
     ai_system_prompt: str = "You are Jopearl AI, a helpful, accurate and thoughtful assistant. Be transparent about uncertainty and never claim to have performed actions you have not performed."
