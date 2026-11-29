@@ -64,6 +64,7 @@ class BacktestRequest(Market):
 
 class IndicatorRequest(Market):
     candles: list[Candle] | None = Field(default=None, min_length=60, max_length=1000)
+    timeframes: dict[str, list[Candle]] | None = None
     risk_pct: float = Field(default=0.5, gt=0, le=2)
 
 
@@ -292,18 +293,51 @@ async def run_backtest(payload: BacktestRequest, user: Writer) -> dict:
 async def analyze_indicators(payload: IndicatorRequest, user: Writer) -> dict:
     """Explainable Pro Trader and Pro Scalper analysis from completed candles only."""
     inst, _ = _validate(payload)
+    timeframe_data: dict[str, list] = {}
     if payload.candles is not None:
         candles, source = _candles(payload.candles), "supplied"
     else:
         try:
-            candles = await fetch_candles(inst.asset_class, inst.symbol, payload.interval, 300)
+            intervals = list(dict.fromkeys([payload.interval, "5m", "15m"]))
+            fetched = await asyncio.gather(*(
+                fetch_candles(inst.asset_class, inst.symbol, interval, 300)
+                for interval in intervals
+            ))
+            timeframe_data = dict(zip(intervals, fetched, strict=True))
+            candles, source = timeframe_data[payload.interval], "binance"
         except FeedError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
-        source = "binance"
+    if payload.timeframes:
+        for interval, raw in payload.timeframes.items():
+            if interval not in INTERVALS:
+                raise HTTPException(status_code=422, detail=f"Unsupported timeframe: {interval}")
+            timeframe_data[interval] = _candles(raw)
+    if payload.interval not in timeframe_data:
+        timeframe_data[payload.interval] = candles
     try:
         result = await asyncio.to_thread(analyze_pro_indicators, candles, payload.risk_pct)
+        confirmations = {}
+        for interval, data in timeframe_data.items():
+            if len(data) < 60:
+                continue
+            report = await asyncio.to_thread(analyze_pro_indicators, data, payload.risk_pct)
+            confirmations[interval] = {
+                "trend": report["trend"],
+                "pro_trader_signal": report["pro_trader"]["signal"],
+                "pro_scalper_signal": report["pro_scalper"]["signal"],
+                "pro_trader_score": report["pro_trader"]["score"],
+                "pro_scalper_score": report["pro_scalper"]["score"],
+            }
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    aligned = sum(1 for report in confirmations.values()
+                  if report["trend"] == result["trend"] and result["trend"] != "mixed")
+    result["multi_timeframe"] = {
+        "confirmations": confirmations,
+        "aligned_timeframes": aligned,
+        "available_timeframes": len(confirmations),
+        "status": "aligned" if aligned >= 1 else "mixed_or_insufficient",
+    }
     return {**result, "market": {"symbol": inst.symbol, "asset_class": inst.asset_class,
                                   "interval": payload.interval, "source": source,
                                   "candles": len(candles)}}
