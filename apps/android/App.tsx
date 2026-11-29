@@ -10,6 +10,8 @@ import TradingScreen from "./src/TradingScreen";
 import { loadConversations, saveConversations, type LocalConversation, type LocalMessage } from "./src/storage";
 
 const buildId = process.env.EXPO_PUBLIC_BUILD_ID || "local";
+// The Cloudflare Phase 1 API persists conversations; AI inference is a separate Phase 2 service.
+const aiApiConfigured = apiConfigured && process.env.EXPO_PUBLIC_AI_API_ENABLED === "true";
 type Screen = "auth" | "home" | "chat";
 type SyncState = "idle" | "syncing" | "synced" | "offline";
 const syncApi: SyncApi = {
@@ -162,6 +164,7 @@ export default function App() {
     }));
     requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
     if (!apiConfigured) return;
+    if (!aiApiConfigured) { void runSync(conversationId); return; }
     setGenerating(true);
     void (async () => {
       try {
@@ -403,8 +406,10 @@ export default function App() {
           <Text style={styles.subheading}>What would you like to work on?</Text>
           {!sessionIsSaved() && <View style={styles.notice}><Text style={styles.noticeTitle}>Sign-in not saved on this device</Text><Text style={styles.noticeText}>You can keep working, but you will need to sign in again after closing the app.</Text></View>}
           <Pressable accessibilityRole="button" style={styles.memoryShortcut} onPress={() => setTradingOpen(true)}><Text style={styles.memoryShortcutIcon}>↗</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>Auto trading bot</Text><Text style={styles.memoryShortcutSub}>Paper scalping for forex, crypto, stocks, indices and perpetuals</Text></View><Text style={styles.arrow}>›</Text></Pressable>
-          <Pressable style={styles.memoryShortcut} onPress={() => void openProviders()}><Text style={styles.memoryShortcutIcon}>⌘</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>AI provider connections</Text><Text style={styles.memoryShortcutSub}>Add multiple OpenAI, Grok, Gemini and other API keys</Text></View><Text style={styles.arrow}>›</Text></Pressable>
-          <Pressable style={styles.memoryShortcut} onPress={() => void openMemory()}><Text style={styles.memoryShortcutIcon}>✧</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>Personal memory</Text><Text style={styles.memoryShortcutSub}>Review and manage what Jopearl AI remembers</Text></View><Text style={styles.arrow}>›</Text></Pressable>
+          {aiApiConfigured && <>
+            <Pressable style={styles.memoryShortcut} onPress={() => void openProviders()}><Text style={styles.memoryShortcutIcon}>⌘</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>AI provider connections</Text><Text style={styles.memoryShortcutSub}>Add multiple OpenAI, Grok, Gemini and other API keys</Text></View><Text style={styles.arrow}>›</Text></Pressable>
+            <Pressable style={styles.memoryShortcut} onPress={() => void openMemory()}><Text style={styles.memoryShortcutIcon}>✧</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>Personal memory</Text><Text style={styles.memoryShortcutSub}>Review and manage what Jopearl AI remembers</Text></View><Text style={styles.arrow}>›</Text></Pressable>
+          </>}
           <Pressable style={styles.newChat} onPress={createConversation}><Text style={styles.newChatIcon}>＋</Text><View style={styles.flex}><Text style={styles.newChatTitle}>Start a conversation</Text><Text style={styles.newChatSub}>Open a fresh workspace</Text></View><Text style={styles.arrow}>›</Text></Pressable>
           <View style={styles.sectionRow}><Text style={styles.sectionTitle}>Recent conversations</Text><Text style={styles.count}>{total}</Text></View>
           <Pressable accessibilityRole="button" disabled={!apiConfigured || syncState === "syncing"} onPress={() => void runSync()} style={styles.syncRow}><Text style={styles.syncText}>{syncLabel}</Text></Pressable>
@@ -427,16 +432,17 @@ export default function App() {
             {!active?.messages.length ? <View style={styles.empty}><Text style={styles.emptyIcon}>✧</Text><Text style={styles.emptyTitle}>Start with a thought</Text><Text style={styles.muted}>Your conversation will be saved as you go.</Text></View> :
               active.messages.map(m => <View key={m.id} style={[styles.message, m.role !== "user" && styles.reply]}><Text style={styles.messageRole}>{m.role === "user" ? "YOU" : m.role.toUpperCase()}</Text><Text selectable style={styles.messageText}>{m.content}</Text>{apiConfigured && (m.pending || m.rejected) && <Text style={styles.messageStatus}>{m.rejected ? "Not accepted by server · saved here" : "Waiting to sync"}</Text>}</View>)}
             {generating && <View style={styles.notice}><Text style={styles.noticeTitle}>JP-Alpha is coordinating specialist intelligence…</Text><Text style={styles.noticeText}>JP-Alpha is routing your task across available model engines and specialist agents.</Text></View>}
+            {!aiApiConfigured && <Text style={styles.jpAlphaHint}>AI inference is not connected in this Phase 1 backend. Messages are saved locally and sync when the conversation API is configured.</Text> }
           </ScrollView>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.agentBar}>
+          {aiApiConfigured && <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.agentBar}>
             {(["jp_alpha", "general", "research", "writing", "coding", "analysis", "planning", "orchestrator", "software_delivery", "frontend_experience", "ai_solutions_architect", "ai_engineer", "multi_agent_systems_engineer", "quantitative_developer", "trading_systems_engineer", "financial_risk_specialist", "data_scientist", "data_engineer", "cybersecurity_engineer", "cloud_platform_engineer", "database_engineer", "blockchain_engineer", "product_strategist", "technology_entrepreneur", "business_development_specialist", "digital_transformation_consultant", "web_application_developer", "product_ux_designer", "technical_writer_educator", "research_scientist", "computational_optimization_engineer", "enterprise_systems_architect"] as SpecialistAgent[]).map(agent =>
               <Pressable key={agent} accessibilityRole="button" accessibilityState={{ selected: selectedAgent === agent }}
                 onPress={() => setSelectedAgent(agent)} style={[styles.agentChip, selectedAgent === agent && styles.agentChipActive]}>
                 <Text style={[styles.agentChipText, selectedAgent === agent && styles.agentChipTextActive]}>{agent === "jp_alpha" ? "JP-ALPHA · UNIFIED MODEL" : agent.replace(/_/g, " ").toUpperCase()}</Text>
               </Pressable>
             )}
-          </ScrollView>
-          {selectedAgent === "jp_alpha" && <View style={styles.jpAlphaModes}>
+          </ScrollView>}
+          {aiApiConfigured && selectedAgent === "jp_alpha" && <View style={styles.jpAlphaModes}>
             {(["fast", "auto", "deep", "consensus"] as JPAlphaMode[]).map(item =>
               <Pressable key={item} accessibilityRole="button" accessibilityState={{ selected: jpAlphaMode === item }}
                 onPress={() => setJpAlphaMode(item)} style={[styles.jpAlphaMode, jpAlphaMode === item && styles.jpAlphaModeActive]}>
@@ -446,18 +452,18 @@ export default function App() {
               </Pressable>
             )}
           </View>}
-          {selectedAgent === "jp_alpha" && <Text style={styles.jpAlphaHint}>
+          {aiApiConfigured && selectedAgent === "jp_alpha" && <Text style={styles.jpAlphaHint}>
             {jpAlphaMode === "fast" ? "Quick response · compact specialist review"
               : jpAlphaMode === "deep" ? "Full council · all 16 specialists · higher provider usage"
                 : jpAlphaMode === "consensus" ? "Multi-engine panel · research, analysis, security and QA"
                   : "Adaptive routing · specialist selection · architecture and QA review"}
           </Text>}
-          <View style={styles.composer}><TextInput value={draft} onChangeText={setDraft} placeholder="Message JP-Alpha…" placeholderTextColor="#777D9A" style={styles.composerInput} multiline maxLength={100000} /><Pressable accessibilityRole="button" accessibilityLabel="Send message" onPress={sendMessage} disabled={!draft.trim() || generating} style={[styles.send, (!draft.trim() || generating) && styles.disabled]}><Text style={styles.sendText}>{generating ? "…" : "↑"}</Text></Pressable></View>
+          <View style={styles.composer}><TextInput value={draft} onChangeText={setDraft} placeholder={aiApiConfigured ? "Message JP-Alpha…" : "Write a message…"} placeholderTextColor="#777D9A" style={styles.composerInput} multiline maxLength={100000} /><Pressable accessibilityRole="button" accessibilityLabel="Send message" onPress={sendMessage} disabled={!draft.trim() || generating} style={[styles.send, (!draft.trim() || generating) && styles.disabled]}><Text style={styles.sendText}>{generating ? "…" : "↑"}</Text></Pressable></View>
         </KeyboardAvoidingView>
       )}
       {/* Mounted per user, so one account never sees another's bots. */}
       {user && <TradingScreen key={user.uid} visible={tradingOpen} getToken={user.getIdToken} onClose={() => setTradingOpen(false)} />}
-      <Modal visible={providersOpen} transparent animationType="slide" onRequestClose={() => { setProvidersOpen(false); setProviderKey(""); }}>
+      <Modal visible={providersOpen && aiApiConfigured} transparent animationType="slide" onRequestClose={() => { setProvidersOpen(false); setProviderKey(""); }}>
         <View style={styles.modalBackdrop}>
           <View style={[styles.modalCard, styles.memoryModal]}>
             <View style={styles.memoryHeader}><Text style={styles.modalTitle}>AI provider connections</Text><Pressable onPress={() => { setProvidersOpen(false); setProviderKey(""); }}><Text style={styles.memoryClose}>CLOSE</Text></Pressable></View>
@@ -492,7 +498,7 @@ export default function App() {
           </View>
         </View>
       </Modal>
-      <Modal visible={memoryOpen} transparent animationType="slide" onRequestClose={() => setMemoryOpen(false)}>
+      <Modal visible={memoryOpen && aiApiConfigured} transparent animationType="slide" onRequestClose={() => setMemoryOpen(false)}>
         <View style={styles.modalBackdrop}>
           <View style={[styles.modalCard, styles.memoryModal]}>
             <View style={styles.memoryHeader}><Text style={styles.modalTitle}>Personal memory</Text><Pressable onPress={() => setMemoryOpen(false)}><Text style={styles.memoryClose}>CLOSE</Text></Pressable></View>

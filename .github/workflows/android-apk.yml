@@ -69,6 +69,7 @@ jobs:
       - name: Configure optional backend endpoint
         env:
           API_BASE_URL: ${{ vars.EXPO_PUBLIC_API_BASE_URL }}
+          AI_API_ENABLED: ${{ vars.EXPO_PUBLIC_AI_API_ENABLED }}
         run: |
           if [ -n "$API_BASE_URL" ]; then
             case "$API_BASE_URL" in
@@ -76,7 +77,9 @@ jobs:
               *) echo "::error::EXPO_PUBLIC_API_BASE_URL must use HTTPS."; exit 1 ;;
             esac
           fi
+          case "$AI_API_ENABLED" in ""|false) AI_API_ENABLED=false ;; true) ;; *) echo "::error::EXPO_PUBLIC_AI_API_ENABLED must be true or false."; exit 1 ;; esac
           echo "EXPO_PUBLIC_API_BASE_URL=$API_BASE_URL" >> "$GITHUB_ENV"
+          echo "EXPO_PUBLIC_AI_API_ENABLED=$AI_API_ENABLED" >> "$GITHUB_ENV"
           if [ -n "$API_BASE_URL" ]; then
             echo "Configured secure backend endpoint."
           else
