@@ -59,11 +59,11 @@ Updated: 2026-11-29
 
 ## Verification status
 
-- Worker typecheck and tests passed on commit 9de7739e41cb0494501335b2184156022643af4c (run 46300873562), including the MCP approval-expiry regression test. The hybrid retrieval tests passed on commit a85b9a55c1fad1208c67e8c345c4b880ba67ee7a (run 46300798958).
-- Android App CI passed on commit 462318412a2d3b8c54742b62acc8d58ada37b9a4 (run 46300885437).
-- The Android APK build for that app commit is pending as run 46300885455; no APK artifact is claimed until it completes.
-- D1 migrations 0009 and 0010 and the Browser Run binding must be applied/activated by the Cloudflare deployment workflow.
-- No production deployment, live Browser Run execution, or physical Android end-to-end verification is claimed.
+- Worker typecheck and all 106 tests passed on commit `d412129558674fc1797c3c4aa6849a4eba8736fc` (run `46306548669`). Coverage includes PDF/Office extraction, compressed ZIP/PDF handling, Vectorize filtering and deletion, dispatcher retries/approval/traces, sandbox file-mount isolation, vision/audio gates and order-flow/slippage.
+- Android App CI passed on the sandbox file-mount UI commit `5f51f0e69ba20c22c4b4cf6a2e4b39e5842f5cbb`; later trading-screen and trace-dashboard Android CI runs also passed.
+- Android APK build run `46306409169` was still in progress at the last check; no installable APK artifact is claimed until that workflow completes.
+- D1 migrations 0009 and 0010, Vectorize provisioning and Browser Run activation still require the Cloudflare deployment workflow.
+- No production deployment, live Cron execution, remote Vectorize readiness, live Browser Run execution or physical Android end-to-end verification is claimed.
 
 ## Free-tier and deployment boundaries
 
