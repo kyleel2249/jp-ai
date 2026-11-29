@@ -63,3 +63,32 @@ export async function renameRemoteConversation(token: string, conversationId: st
 export async function deleteRemoteConversation(token: string, conversationId: string) {
   return request<null>(token, path(conversationId), { method: "DELETE" });
 }
+
+
+export type GeneratedAssistantMessage = {
+  id: string;
+  conversation_id: string;
+  role: "assistant";
+  content: string;
+  model_provider: string;
+  model_name: string;
+  usage: { prompt_tokens: number; completion_tokens: number; total_tokens: number };
+  created_at: string;
+};
+
+export async function generateAssistantResponse(
+  token: string, conversationId: string, message: string,
+): Promise<GeneratedAssistantMessage> {
+  const result = await request<GeneratedAssistantMessage>(token, "/ai/generate", {
+    method: "POST",
+    body: JSON.stringify({ conversation_id: conversationId, message }),
+  });
+  if (!result) throw new ApiError(503);
+  return result;
+}
+
+export async function getAiProviderStatus(token: string): Promise<{
+  enabled: boolean; provider: string | null; model: string | null; reason: string | null;
+} | null> {
+  return request(token, "/ai/status");
+}
