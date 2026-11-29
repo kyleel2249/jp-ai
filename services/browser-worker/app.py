@@ -57,6 +57,10 @@ async def health(): return {"status":"ok","service":"jopearl-browser-worker","se
 async def create(body:Create,authorization:str=Header(default="")):
     auth(authorization);target=safe_url(body.url)
     async with lock:
+        tick=asyncio.get_running_loop().time()
+        for expired_id,expired in list(sessions.items()):
+            if expired["expires"]<=tick:
+                await expired["context"].close();await expired["browser"].close();await expired["playwright"].stop();sessions.pop(expired_id,None)
         active=sum(1 for x in sessions.values() if x["owner"]==body.owner_id)
         if active>=2: raise HTTPException(429,"per_user_browser_session_limit")
         p=await async_playwright().start()
