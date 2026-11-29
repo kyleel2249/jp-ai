@@ -46,7 +46,7 @@ Authenticated endpoint:
 
 Request accepts the same market/symbol/interval/config fields as paper trading, optional completed `candles`, optional `timeframes` map, and `risk_pct` (0–2%). Without supplied candles, automatic Binance data is used for crypto and perpetual markets.
 
-The Android Auto trading screen includes an **Analyze Pro indicators** action and displays the two profiles, trend/momentum/volatility context, levels, and timeframe confirmations.
+The Android Auto trading screen includes an **Analyze Pro indicators** action and displays the two profiles, trend/momentum/volatility context, levels, and timeframe confirmations. The bot's strategy selector also exposes **Pro Trader** and **Pro Scalper** as selectable deterministic strategies, so users can include either profile in paper-bot voting. The original three strategies remain the safe default; the new profiles are opt-in.
 
 ## Safety and limitations
 
