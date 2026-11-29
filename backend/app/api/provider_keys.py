@@ -23,6 +23,7 @@ Database = Annotated[AsyncSession, Depends(get_db_session)]
 CurrentUser = Annotated[dict, Depends(require_user)]
 
 PROVIDERS = {
+    "anthropic": {"name": "Anthropic Claude", "base_url": "https://api.anthropic.com/v1", "model": "claude-sonnet-5"},
     "openai": {"name": "OpenAI", "base_url": "https://api.openai.com/v1", "model": "gpt-4.1-mini"},
     "xai": {"name": "xAI / Grok", "base_url": "https://api.x.ai/v1", "model": "grok-4.7"},
     "gemini": {"name": "Google Gemini", "base_url": "https://generativelanguage.googleapis.com/v1beta/openai", "model": "gemini-2.5-flash"},
@@ -65,7 +66,7 @@ class CredentialUpdate(BaseModel):
     make_default: bool | None = None
 
 class CredentialCreate(BaseModel):
-    provider: Literal["openai", "xai", "gemini", "groq", "deepseek", "mistral", "openrouter"]
+    provider: Literal["anthropic", "openai", "xai", "gemini", "groq", "deepseek", "mistral", "openrouter"]
     label: str = Field(default="My API key", min_length=1, max_length=100)
     api_key: SecretStr = Field(min_length=8, max_length=4096)
     model: str | None = Field(default=None, min_length=1, max_length=160)
