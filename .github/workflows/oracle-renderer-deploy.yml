@@ -14,10 +14,11 @@ jobs:
           OCI_HOST: ${{ secrets.OCI_HOST }}
           OCI_USER: ${{ secrets.OCI_USER }}
           OCI_SSH_PRIVATE_KEY: ${{ secrets.OCI_SSH_PRIVATE_KEY }}
+          OCI_SSH_KNOWN_HOSTS: ${{ secrets.OCI_SSH_KNOWN_HOSTS }}
           OCI_RENDERER_ENV: ${{ secrets.OCI_RENDERER_ENV }}
           OCI_GHCR_TOKEN: ${{ secrets.OCI_GHCR_TOKEN }}
         run: |
-          test -n "$OCI_HOST" && test -n "$OCI_USER" && test -n "$OCI_SSH_PRIVATE_KEY" && test -n "$OCI_RENDERER_ENV" && test -n "$OCI_GHCR_TOKEN" || { echo "::error::Configure OCI_HOST, OCI_USER, OCI_SSH_PRIVATE_KEY, OCI_RENDERER_ENV and OCI_GHCR_TOKEN."; exit 1; }
+          test -n "$OCI_HOST" && test -n "$OCI_USER" && test -n "$OCI_SSH_PRIVATE_KEY" && test -n "$OCI_SSH_KNOWN_HOSTS" && test -n "$OCI_RENDERER_ENV" && test -n "$OCI_GHCR_TOKEN" || { echo "::error::Configure OCI_HOST, OCI_USER, OCI_SSH_PRIVATE_KEY, OCI_SSH_KNOWN_HOSTS, OCI_RENDERER_ENV and OCI_GHCR_TOKEN."; exit 1; }
       - name: Configure SSH
         env:
           OCI_SSH_PRIVATE_KEY: ${{ secrets.OCI_SSH_PRIVATE_KEY }}
@@ -26,7 +27,8 @@ jobs:
           install -m 700 -d ~/.ssh
           printf '%s\n' "$OCI_SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
-          ssh-keyscan -H "$OCI_HOST" >> ~/.ssh/known_hosts
+          printf '%s\n' "$OCI_SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
       - name: Copy deployment files
         env:
           OCI_HOST: ${{ secrets.OCI_HOST }}
