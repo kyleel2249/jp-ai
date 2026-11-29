@@ -10,8 +10,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.ai import _complete, _window
-from app.api.workforce_catalog import WORKFORCE_AGENTS
 from app.api.conversations import _ensure_profile, _owned_conversation
+from app.api.workforce_catalog import WORKFORCE_AGENTS
 from app.core.config import get_settings
 from app.db.models import AgentExecution, Message
 from app.db.session import get_db_session
