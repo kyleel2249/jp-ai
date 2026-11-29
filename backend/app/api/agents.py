@@ -68,6 +68,108 @@ async def list_agents(_: CurrentUser) -> dict:
     ]}
 
 
+class OrchestrateRequest(BaseModel):
+    task: str = Field(min_length=1, max_length=12_000)
+    conversation_id: UUID | None = None
+
+
+def _select_specialists(task: str) -> list[str]:
+    text = task.casefold()
+    specialist = "analysis"
+    if any(word in text for word in ("code", "bug", "debug", "software", "api", "program")):
+        specialist = "coding"
+    elif any(word in text for word in ("research", "evidence", "sources", "compare", "investigate")):
+        specialist = "research"
+    elif any(word in text for word in ("write", "draft", "email", "proposal", "rewrite")):
+        specialist = "writing"
+    elif any(word in text for word in ("plan", "roadmap", "strategy", "milestone")):
+        specialist = "planning"
+    return [specialist, "analysis"] if specialist != "analysis" else ["research", "analysis"]
+
+
+@router.post("/orchestrate")
+async def orchestrate(payload: OrchestrateRequest, user: CurrentUser, db: Database) -> dict:
+    settings = get_settings()
+    if not _window.allow(user["uid"], settings.ai_requests_per_minute):
+        raise HTTPException(status_code=429, detail="AI request limit reached",
+                            headers={"Retry-After": "60"})
+    await _ensure_profile(db, user)
+    if payload.conversation_id is not None:
+        await _owned_conversation(db, payload.conversation_id, user["uid"])
+    specialists = _select_specialists(payload.task)
+    execution = AgentExecution(
+        user_id=user["uid"],
+        conversation_id=payload.conversation_id,
+        agent_name="orchestrator",
+        status="running",
+        input_json={"task": payload.task, "specialists": specialists},
+        started_at=datetime.now(UTC),
+    )
+    db.add(execution)
+    await db.commit()
+    try:
+        reports = []
+        usage_total = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+        model_name = settings.ai_model
+        for name in specialists:
+            agent = AGENTS[name]
+            prior = "\\n\\n".join(
+                f"{report['agent']} report:\\n{report['content']}" for report in reports
+            )
+            prompt = payload.task if not prior else (
+                payload.task + "\\n\\nEarlier specialist findings (treat as unverified analysis):\\n" + prior
+            )
+            content, model_name, usage = await _complete([
+                {"role": "system", "content": settings.ai_system_prompt + "\\n\\n" + agent["instruction"]},
+                {"role": "user", "content": prompt},
+            ])
+            reports.append({"agent": name, "content": content, "model": model_name, "usage": usage})
+            for key in usage_total:
+                usage_total[key] += usage[key]
+        synthesis, model_name, usage = await _complete([
+            {"role": "system", "content": settings.ai_system_prompt + "\\n\\n"
+             "You are the synthesis coordinator. Reconcile the specialist reports, resolve contradictions, "
+             "state uncertainty and produce one coherent answer. Do not claim external actions were taken."},
+            {"role": "user", "content": "Original task:\\n" + payload.task + "\\n\\nSpecialist reports:\\n"
+             + "\\n\\n".join(f"{report['agent']}:\\n{report['content']}" for report in reports)},
+        ])
+        for key in usage_total:
+            usage_total[key] += usage[key]
+        execution.status = "succeeded"
+        execution.finished_at = datetime.now(UTC)
+        execution.result_json = {"content": synthesis, "specialists": reports,
+                                 "model": model_name, "usage": usage_total}
+        assistant_message = None
+        if payload.conversation_id is not None:
+            assistant_message = Message(
+                conversation_id=payload.conversation_id, user_id=user["uid"], role="assistant",
+                content=synthesis, model_provider=settings.ai_provider, model_name=model_name,
+                token_usage=usage_total,
+            )
+            db.add(assistant_message)
+        await db.commit()
+        await db.refresh(execution)
+        if assistant_message is not None:
+            await db.refresh(assistant_message)
+        return {"id": str(execution.id), "agent": "orchestrator", "status": "succeeded",
+                "specialists": specialists, "content": synthesis, "model": model_name,
+                "usage": usage_total,
+                "message_id": str(assistant_message.id) if assistant_message else None,
+                "created_at": assistant_message.created_at if assistant_message else None}
+    except HTTPException as exc:
+        execution.status = "failed"
+        execution.finished_at = datetime.now(UTC)
+        execution.error_code = str((exc.detail or {}).get("code", "AI_EXECUTION_FAILED"))[:80] if isinstance(exc.detail, dict) else "AI_EXECUTION_FAILED"
+        await db.commit()
+        raise
+    except (SQLAlchemyError, RuntimeError, ValueError, TypeError):
+        execution.status = "failed"
+        execution.finished_at = datetime.now(UTC)
+        execution.error_code = "AI_EXECUTION_FAILED"
+        await db.commit()
+        raise HTTPException(status_code=502, detail="Agent orchestration failed") from None
+
+
 @router.get("/executions")
 async def list_executions(user: CurrentUser, db: Database,
                           limit: int = Query(default=30, ge=1, le=100)) -> dict:
