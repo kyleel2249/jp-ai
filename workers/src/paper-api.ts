@@ -1,4 +1,5 @@
 import {DEFAULT_CONFIG,makeInstrument,newState,PaperEngine,parseCandle,validateConfig,analyzeIndicators,type AssetClass,type BotConfig,type Candle} from "./engine";
+import {fetchOrderFlow} from "./orderbook";
 
 type Env={DB:D1Database;PAPER_TRADING_ENABLED?:string};
 class InputError extends Error {}
@@ -165,7 +166,11 @@ export async function handlePaperApi(request:Request,env:Env,user:User,headers:H
     engine.warmUp(candles);
    }else{
     if(engine.state.candles.length<60)return response(409,{detail:"Load at least 60 closed candles using warmup:true before execution"},headers);
-    for(const candle of candles)if(engine.step(candle))processed++;
+    const orderFlow=["crypto","perpetual"].includes(row.asset_class)?await fetchOrderFlow(row.symbol,row.asset_class):undefined;
+    for(let index=0;index<candles.length;index++){
+     const gate=orderFlow?(index===candles.length-1?orderFlow:null):undefined;
+     if(engine.step(candles[index],true,gate))processed++;
+    }
    }
    const next=Number(row.revision)+1,now=Math.floor(Date.now()/1000),mutationId=crypto.randomUUID(),botView=view({...row,revision:next,last_checked_at:now},engine.state,cfg),resultBody={processed,bot:botView};
    const stmts:any[]=[
