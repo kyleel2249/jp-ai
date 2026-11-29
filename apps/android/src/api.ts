@@ -201,7 +201,7 @@ export async function updateProviderCredential(
 }
 
 
-export type MediaQuota = {date_utc:string;limits:{images_per_user:number;speech_characters_per_user:number;global_images:number;global_speech_characters:number;videos_per_user?:number;global_videos?:number};used:{images:number;speech_characters:number;global_images:number;global_speech_characters:number;videos?:number;global_videos?:number};remaining:{images:number;speech_characters:number};reset:string};
+export type MediaQuota = {date_utc:string;limits:{images_per_user:number|"unlimited";speech_characters_per_user:number|"unlimited";global_images:number|"unlimited";global_speech_characters:number|"unlimited";videos_per_user?:number;global_videos?:number};used:{images:number;speech_characters:number;global_images:number;global_speech_characters:number;videos?:number;global_videos?:number};remaining:{images:number;speech_characters:number}|null;reset:string};
 export type MediaAsset = {id:string;kind:string;filename:string;mime_type:string;size_bytes:number;download_url:string;created_at:string;metadata?:Record<string,unknown>};
 export async function getMediaQuota(token:string){return (await request<MediaQuota>(token,"/media/quota"))!;}
 export async function listMediaLibrary(token:string){const r=await request<{items:MediaAsset[]}>(token,"/media/library");return r?.items??[];}
