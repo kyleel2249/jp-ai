@@ -109,11 +109,9 @@ export type AgentDispatchResult = {
 
 export async function dispatchAgent(
   token: string, agent: SpecialistAgent, task: string, conversationId: string,
-  requestKey: string,
 ): Promise<AgentDispatchResult> {
   const result = await request<AgentDispatchResult>(token, "/agents/dispatch", {
     method: "POST",
-    headers: idempotency(requestKey),
     body: JSON.stringify({ agent, task, conversation_id: conversationId }),
   });
   if (!result) throw new ApiError(503);
