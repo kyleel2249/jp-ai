@@ -1,4 +1,4 @@
-import os,re,secrets,asyncio,ipaddress
+import os,re,secrets,asyncio,ipaddress,socket
 from urllib.parse import urlparse
 from datetime import datetime,timezone
 from fastapi import FastAPI,Header,HTTPException
@@ -26,6 +26,10 @@ def safe_url(raw:str):
     except ValueError: pass
     if host in {"localhost"} or host.endswith((".local",".internal",".localhost")): raise HTTPException(422,"private_network_blocked")
     if not any(host==x or host.endswith("."+x) for x in ALLOWED): raise HTTPException(422,"host_not_allowlisted")
+    try:
+        addresses={item[4][0] for item in socket.getaddrinfo(host,443,type=socket.SOCK_STREAM)}
+        if not addresses or any(not ipaddress.ip_address(address).is_global for address in addresses): raise HTTPException(422,"private_network_blocked")
+    except socket.gaierror: raise HTTPException(422,"host_dns_resolution_failed")
     return u.geturl()
 
 async def owned(session_id:str,owner:str):
@@ -63,6 +67,7 @@ async def create(body:Create,authorization:str=Header(default="")):
             if expired["expires"]<=tick:
                 await expired["context"].close();await expired["browser"].close();await expired["playwright"].stop();sessions.pop(expired_id,None)
         active=sum(1 for x in sessions.values() if x["owner"]==body.owner_id)
+        if len(sessions)>=8: raise HTTPException(429,"global_browser_session_limit")
         if active>=2: raise HTTPException(429,"per_user_browser_session_limit")
         p=await async_playwright().start()
         browser=await p.chromium.launch(headless=True,args=["--disable-dev-shm-usage"])
