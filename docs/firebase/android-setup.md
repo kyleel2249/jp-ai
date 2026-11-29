@@ -30,9 +30,9 @@ When the secret is present, the Android APK workflow:
 
 - Decodes the configuration into a temporary runner file.
 - Verifies project ID `jopearl-ai` and package `com.jpai.platform`.
-- Enables the Google Services Gradle plugin and Firebase BoM/auth SDK through the Expo config plugin.
-- Copies the JSON into the generated app module before the release build.
-- Does not commit the generated native project or Firebase JSON.
+- Extracts the Firebase Web API key and project identity for the JavaScript Firebase Authentication REST client.
+- Supplies the values as Expo public build-time variables; the API key is a client identifier, not a server credential.
+- Does not commit the generated Firebase JSON or build-time environment values.
 
 If the secret is absent, the workflow warns and builds without Firebase Gradle integration. A successful APK build in that mode does not prove Firebase is configured.
 
