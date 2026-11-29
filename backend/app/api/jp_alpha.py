@@ -96,37 +96,39 @@ def select_workforce(task: str, mode: str = "auto") -> list[str]:
     return chosen[:12]
 
 
-async def _available_providers(db: AsyncSession, user_id: str) -> list[str]:
+async def _available_engines(db: AsyncSession, user_id: str) -> list[dict]:
     rows = (await db.execute(
         select(ProviderCredential).where(
             ProviderCredential.user_id == user_id, ProviderCredential.enabled.is_(True)
         ).order_by(ProviderCredential.is_default.desc(), ProviderCredential.created_at.asc())
     )).scalars().all()
-    providers: list[str] = []
+    engines: list[dict] = []
     for row in rows:
         try:
             decrypt_provider_key(row.encrypted_key)
         except (ValueError, TypeError, binascii.Error, InvalidTag, HTTPException):
             continue
-        if row.provider not in providers:
-            providers.append(row.provider)
+        engine = {"provider": row.provider, "model": row.model}
+        if engine not in engines:
+            engines.append(engine)
     settings = get_settings()
-    if settings.ai_api_key and settings.ai_model and settings.ai_provider not in providers:
-        providers.append(settings.ai_provider)
-    return providers
+    server_engine = {"provider": settings.ai_provider, "model": settings.ai_model}
+    if settings.ai_api_key and settings.ai_model and server_engine not in engines:
+        engines.append(server_engine)
+    return engines
 
 
 @router.get("/status")
 async def jp_alpha_status(user: CurrentUser, db: Database) -> dict:
     settings = get_settings()
-    providers = await _available_providers(db, user["uid"])
+    engines = await _available_engines(db, user["uid"])
     return {
         "model": "JP-Alpha",
         "version": "1.0.0",
         "identity": "Jopearl AI Unified Intelligence",
         "enabled": bool(settings.ai_enabled and providers),
-        "engine_count": len(providers),
-        "engines": providers,
+        "engine_count": len(engines),
+        "engines": engines,
         "workforce_count": len(WORKFORCE),
         "workforce": WORKFORCE,
         "modes": ["auto", "fast", "deep", "consensus"],
@@ -160,7 +162,7 @@ async def run_jp_alpha(payload: JPAlphaRequest, request: Request,
         ).order_by(ProviderCredential.is_default.desc(), ProviderCredential.created_at.asc())
     )).scalars().all()
     candidate_pool: list[dict] = []
-    providers: list[str] = []
+    engines: list[dict] = []
     for row in credential_rows:
         try:
             key = decrypt_provider_key(row.encrypted_key)
@@ -168,14 +170,16 @@ async def run_jp_alpha(payload: JPAlphaRequest, request: Request,
                 "provider": row.provider, "key": key, "model": row.model,
                 "base_url": row.base_url, "row": row,
             })
-            if row.provider not in providers:
-                providers.append(row.provider)
+            engine = {"provider": row.provider, "model": row.model}
+            if engine not in engines:
+                engines.append(engine)
         except (ValueError, TypeError, binascii.Error, InvalidTag, HTTPException):
             # Ignore an unreadable stored key; never log or expose key material.
             continue
-    if settings.ai_api_key and settings.ai_model and settings.ai_provider not in providers:
-        providers.append(settings.ai_provider)
-    if not settings.ai_enabled or not providers:
+    server_engine = {"provider": settings.ai_provider, "model": settings.ai_model}
+    if settings.ai_api_key and settings.ai_model and server_engine not in engines:
+        engines.append(server_engine)
+    if not settings.ai_enabled or not engines:
         raise HTTPException(status_code=503, detail={
             "code": "JP_ALPHA_NOT_CONFIGURED",
             "message": "JP-Alpha needs AI_ENABLED=true and at least one decryptable provider key.",
@@ -185,7 +189,7 @@ async def run_jp_alpha(payload: JPAlphaRequest, request: Request,
         user_id=user["uid"], conversation_id=conversation.id, agent_name="jp_alpha",
         status="running",
         input_json={"task": payload.task, "mode": payload.mode, "workforce": workforce,
-                    "available_engines": providers},
+                    "available_engines": engines},
         started_at=datetime.now(UTC),
     )
     db.add(execution)
@@ -228,12 +232,12 @@ async def run_jp_alpha(payload: JPAlphaRequest, request: Request,
                 last_error: HTTPException | None = None
                 # Independent specialist work is parallelized with a strict concurrency
                 # ceiling. A second provider is attempted when the preferred engine fails.
-                attempts = min(2, len(providers))
+                attempts = min(2, len(engines))
                 for offset in range(attempts):
-                    preferred = providers[(index + offset) % len(providers)]
+                    preferred = engines[(index + offset) % len(engines)]
                     try:
                         content, model_name, usage, provider_name = await _complete(
-                            messages, preferred_provider=preferred,
+                            messages, preferred_provider=preferred["provider"], preferred_model=preferred["model"],
                             candidate_pool=candidate_pool, timeout_seconds=27.0,
                         )
                         return {
@@ -291,11 +295,11 @@ async def run_jp_alpha(payload: JPAlphaRequest, request: Request,
         final_model = ""
         final_usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
         final_provider = ""
-        for offset in range(min(2, len(providers))):
-            preferred = providers[(len(workforce) + offset) % len(providers)]
+        for offset in range(min(2, len(engines))):
+            preferred = engines[(len(workforce) + offset) % len(engines)]
             try:
                 final, final_model, final_usage, final_provider = await _complete(
-                    synthesis_messages, preferred_provider=preferred,
+                    synthesis_messages, preferred_provider=preferred["provider"], preferred_model=preferred["model"],
                     candidate_pool=candidate_pool, timeout_seconds=35.0,
                 )
                 break
