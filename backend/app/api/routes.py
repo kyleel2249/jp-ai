@@ -2,13 +2,17 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends
 
+from app.api.agents import router as agents_router
 from app.api.ai import router as ai_router
 from app.api.conversations import router as conversations_router
+from app.api.memory import router as memory_router
 from app.security.auth import require_user
 
 router = APIRouter()
 router.include_router(conversations_router)
 router.include_router(ai_router)
+router.include_router(agents_router)
+router.include_router(memory_router)
 
 
 @router.get("/me")
