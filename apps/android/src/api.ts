@@ -213,7 +213,7 @@ export async function getMediaJob(token:string,id:string){const r=await request<
 export async function createUgcPlan(token:string,data:{prompt:string;format?:string}){return (await request<{job_id:string;status:string;kind:string;result:any;notice:string}>(token,"/media/ugc/plan",{method:"POST",body:JSON.stringify(data)},30000))!;}
 
 export type RuntimeFile={id:string;filename:string;mime_type:string;size_bytes:number;sha256?:string;status:string;created_at?:string};
-export async function uploadRuntimeFile(token:string,data:{filename:string;mime_type:string;data_base64:string}){const r=await request<RuntimeFile&{indexed_chunks:number}>(token,"/runtime/files",{method:"POST",body:JSON.stringify(data)},120000);if(!r)throw new ApiError(503);return r;}
+export async function uploadRuntimeFile(token:string,data:{filename:string;mime_type:string;data_base64:string}){const r=await request<RuntimeFile&{indexed_chunks:number}>(token,"/runtime/files",{method:"POST",body:JSON.stringify(data)},180000);if(!r)throw new ApiError(503);return r;}
 export async function exportRuntimeFile(token:string,data:{filename:string;mime_type:"text/plain"|"text/markdown"|"text/csv"|"application/json";content:string}){const r=await request<RuntimeFile&{indexed_chunks:number}>(token,"/runtime/files/export",{method:"POST",body:JSON.stringify(data)},120000);if(!r)throw new ApiError(503);return r;}
 export async function listRuntimeFiles(token:string){const r=await request<{items:RuntimeFile[];total_files:number;total_bytes:number}>(token,"/runtime/files");return r??{items:[],total_files:0,total_bytes:0};}
 export async function deleteRuntimeFile(token:string,id:string){return request<void>(token,"/runtime/files/"+encodeURIComponent(id),{method:"DELETE"});}
