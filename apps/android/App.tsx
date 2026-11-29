@@ -4,7 +4,7 @@ import {
   SafeAreaView, ScrollView, Share, StatusBar, StyleSheet, AppState, Text, TextInput, View, Modal,
 } from "react-native";
 import { onAuthStateChanged, signIn, signUp, resetPassword, logOut, firebaseConfigured, sessionIsSaved, type SessionUser } from "./src/auth";
-import { apiConfigured, listRemoteConversations, getRemoteConversation, createRemoteConversation, appendRemoteMessage, deleteRemoteConversation, renameRemoteConversation, generateAssistantResponse, dispatchAgent, listMemories, createMemory, deleteMemory, type SpecialistAgent, type MemoryKind, type UserMemory } from "./src/api";
+import { apiConfigured, listRemoteConversations, getRemoteConversation, createRemoteConversation, appendRemoteMessage, deleteRemoteConversation, renameRemoteConversation, generateAssistantResponse, dispatchAgent, listMemories, createMemory, updateMemory, deleteMemory, type SpecialistAgent, type MemoryKind, type UserMemory } from "./src/api";
 import { createSyncEngine, pendingCount, type SyncApi } from "./src/sync";
 import { loadConversations, saveConversations, type LocalConversation, type LocalMessage } from "./src/storage";
 
@@ -31,6 +31,7 @@ export default function App() {
   const [memoryOpen, setMemoryOpen] = useState(false);
   const [memories, setMemories] = useState<UserMemory[]>([]);
   const [memoryDraft, setMemoryDraft] = useState("");
+  const [memoryEditingId, setMemoryEditingId] = useState<string | null>(null);
   const [memoryKind, setMemoryKind] = useState<MemoryKind>("fact");
   const [memoryLoading, setMemoryLoading] = useState(false);
   const [memoryError, setMemoryError] = useState("");
@@ -214,9 +215,15 @@ export default function App() {
     setMemoryLoading(true);
     setMemoryError("");
     try {
-      const item = await createMemory(await user.getIdToken(), memoryKind, content);
-      setMemories(previous => [item, ...previous]);
+      const token = await user.getIdToken();
+      const item = memoryEditingId
+        ? await updateMemory(token, memoryEditingId, { kind: memoryKind, content })
+        : await createMemory(token, memoryKind, content);
+      setMemories(previous => memoryEditingId
+        ? previous.map(existing => existing.id === item.id ? item : existing)
+        : [item, ...previous]);
       setMemoryDraft("");
+      setMemoryEditingId(null);
     } catch { setMemoryError("Could not save this memory. Your note has not been submitted."); }
     finally { setMemoryLoading(false); }
   };
@@ -370,13 +377,14 @@ export default function App() {
             </View>
             <TextInput value={memoryDraft} onChangeText={setMemoryDraft} placeholder="Add something Jopearl AI should remember…" placeholderTextColor="#777D9A" multiline style={styles.memoryInput} maxLength={8000} />
             <Pressable onPress={() => void saveMemory()} disabled={!memoryDraft.trim() || memoryLoading} style={[styles.primary, (!memoryDraft.trim() || memoryLoading) && styles.disabled]}>
-              <Text style={styles.primaryText}>{memoryLoading ? "PLEASE WAIT…" : "SAVE MEMORY"}</Text>
+              <Text style={styles.primaryText}>{memoryLoading ? "PLEASE WAIT…" : memoryEditingId ? "UPDATE MEMORY" : "SAVE MEMORY"}</Text>
             </Pressable>
+            {memoryEditingId && <Pressable onPress={() => { setMemoryEditingId(null); setMemoryDraft(""); }}><Text style={styles.memoryEdit}>CANCEL EDIT</Text></Pressable>}
             {!!memoryError && <Text style={styles.error}>{memoryError}</Text>}
             <Text style={styles.sectionTitle}>Saved memories ({memories.length})</Text>
             <ScrollView style={styles.memoryList}>
               {memories.map(item => <View key={item.id} style={styles.memoryCard}>
-                <View style={styles.memoryHeader}><Text style={styles.memoryKind}>{item.kind.toUpperCase()}</Text><Pressable onPress={() => void removeMemory(item.id)}><Text style={styles.memoryDelete}>DELETE</Text></Pressable></View>
+                <View style={styles.memoryHeader}><Text style={styles.memoryKind}>{item.kind.toUpperCase()}</Text><View style={styles.memoryActions}><Pressable onPress={() => { setMemoryEditingId(item.id); setMemoryDraft(item.content); setMemoryKind(item.kind); }}><Text style={styles.memoryEdit}>EDIT</Text></Pressable><Pressable onPress={() => void removeMemory(item.id)}><Text style={styles.memoryDelete}>DELETE</Text></Pressable></View></View>
                 <Text selectable style={styles.memoryContent}>{item.content}</Text>
               </View>)}
               {!memoryLoading && memories.length === 0 && <Text style={styles.muted}>No saved memories yet.</Text>}
@@ -441,6 +449,6 @@ const styles = StyleSheet.create({
   chatHead:{paddingHorizontal:20,paddingVertical:13,borderBottomWidth:1,borderBottomColor:"#202641",gap:8},back:{color:"#B7AEFF",fontSize:13,fontWeight:"700"},chatTitle:{color:"#F5F6FF",fontSize:15,fontWeight:"800"},messages:{padding:18,paddingBottom:28,flexGrow:1},message:{alignSelf:"flex-end",maxWidth:"88%",backgroundColor:"#37306F",padding:14,borderRadius:16,borderBottomRightRadius:4,marginVertical:7},messageRole:{color:"#C8BEFF",fontSize:9,fontWeight:"800",letterSpacing:1,marginBottom:6},messageText:{color:"#FFFFFF",fontSize:14,lineHeight:21},
   modalBackdrop:{flex:1,backgroundColor:"rgba(0,0,0,0.72)",justifyContent:"center",padding:24},modalCard:{backgroundColor:"#171B30",borderRadius:20,borderWidth:1,borderColor:"#3A3D65",padding:20},modalTitle:{color:"#F5F6FF",fontSize:18,fontWeight:"800",marginBottom:18},modalActions:{flexDirection:"row",justifyContent:"flex-end",gap:10},modalCancel:{paddingHorizontal:16,paddingVertical:13,borderRadius:12,backgroundColor:"#282D49"},modalCancelText:{color:"#D1D5ED",fontWeight:"700"},modalSave:{paddingHorizontal:18,paddingVertical:13,borderRadius:12,backgroundColor:"#705BEE"},
   agentBar:{paddingHorizontal:12,paddingVertical:8,gap:8},agentChip:{borderRadius:20,borderWidth:1,borderColor:"#343A59",paddingHorizontal:12,paddingVertical:8},agentChipActive:{backgroundColor:"#30295F",borderColor:"#7869E8"},agentChipText:{fontSize:9,fontWeight:"800",color:"#858BAA",letterSpacing:0.7},agentChipTextActive:{color:"#DAD4FF"},
-  memoryShortcut:{marginTop:14,backgroundColor:"#171B32",borderColor:"#343A5D",borderWidth:1,borderRadius:16,padding:15,flexDirection:"row",alignItems:"center",gap:12},memoryShortcutIcon:{fontSize:25,color:"#AFA4FF"},memoryShortcutTitle:{color:"#F2F0FF",fontSize:13,fontWeight:"800"},memoryShortcutSub:{color:"#969DBB",fontSize:10,marginTop:4},memoryModal:{maxHeight:"90%"},memoryHeader:{flexDirection:"row",justifyContent:"space-between",alignItems:"center"},memoryClose:{color:"#B8AEFF",fontSize:10,fontWeight:"800"},memoryKinds:{flexDirection:"row",flexWrap:"wrap",gap:7,marginBottom:10},memoryInput:{minHeight:70,maxHeight:120,borderRadius:13,backgroundColor:"#0D1122",borderWidth:1,borderColor:"#303655",padding:12,color:"#FFFFFF",fontSize:13,marginBottom:10},memoryList:{marginTop:12},memoryCard:{padding:12,borderRadius:13,backgroundColor:"#101428",borderWidth:1,borderColor:"#303655",marginBottom:8},memoryKind:{fontSize:9,fontWeight:"800",color:"#AFA4FF",letterSpacing:1},memoryDelete:{fontSize:9,fontWeight:"800",color:"#FF8EAA"},memoryContent:{fontSize:13,color:"#E9EAF7",lineHeight:19,marginTop:8},
+  memoryShortcut:{marginTop:14,backgroundColor:"#171B32",borderColor:"#343A5D",borderWidth:1,borderRadius:16,padding:15,flexDirection:"row",alignItems:"center",gap:12},memoryShortcutIcon:{fontSize:25,color:"#AFA4FF"},memoryShortcutTitle:{color:"#F2F0FF",fontSize:13,fontWeight:"800"},memoryShortcutSub:{color:"#969DBB",fontSize:10,marginTop:4},memoryModal:{maxHeight:"90%"},memoryHeader:{flexDirection:"row",justifyContent:"space-between",alignItems:"center"},memoryClose:{color:"#B8AEFF",fontSize:10,fontWeight:"800"},memoryKinds:{flexDirection:"row",flexWrap:"wrap",gap:7,marginBottom:10},memoryInput:{minHeight:70,maxHeight:120,borderRadius:13,backgroundColor:"#0D1122",borderWidth:1,borderColor:"#303655",padding:12,color:"#FFFFFF",fontSize:13,marginBottom:10},memoryList:{marginTop:12},memoryCard:{padding:12,borderRadius:13,backgroundColor:"#101428",borderWidth:1,borderColor:"#303655",marginBottom:8},memoryKind:{fontSize:9,fontWeight:"800",color:"#AFA4FF",letterSpacing:1},memoryActions:{flexDirection:"row",gap:14},memoryEdit:{fontSize:9,fontWeight:"800",color:"#AFA4FF"},memoryDelete:{fontSize:9,fontWeight:"800",color:"#FF8EAA"},memoryContent:{fontSize:13,color:"#E9EAF7",lineHeight:19,marginTop:8},
   composer:{flexDirection:"row",alignItems:"flex-end",gap:10,padding:13,borderTopWidth:1,borderTopColor:"#252B46",backgroundColor:"#101428"},composerInput:{flex:1,maxHeight:120,minHeight:46,borderRadius:15,backgroundColor:"#1B2038",paddingHorizontal:14,paddingTop:13,paddingBottom:11,color:"#FFFFFF",fontSize:14},send:{width:46,height:46,borderRadius:15,backgroundColor:"#705BEE",alignItems:"center",justifyContent:"center"},sendText:{color:"#FFFFFF",fontSize:24,fontWeight:"800"}
 });
