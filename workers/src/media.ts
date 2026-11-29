@@ -55,7 +55,8 @@ async function generatePlan(env:Env,prompt:string,format:string){
   return {...fallback,title:String(data.title||fallback.title).slice(0,120),script,scenes:scenes.map((x:any,i:number)=>({scene:i+1,seconds:Math.max(2,Math.min(12,Number(x.seconds)||5)),role:String(x.role||["hook","demonstration","benefit","call_to_action"][i]).slice(0,40),visual:String(x.visual).slice(0,500),voiceover:String(x.voiceover).slice(0,500),caption:String(x.caption||"").slice(0,160)})),estimated_duration_seconds:scenes.reduce((n:number,x:any)=>n+Math.max(2,Math.min(12,Number(x.seconds)||5)),0),subtitles_srt:subtitles};
  }catch{return fallback}
 }
-\nexport async function handleMediaApi(req:Request,env:Env,user:User,h:Headers):Promise<Response>{
+
+export async function handleMediaApi(req:Request,env:Env,user:User,h:Headers):Promise<Response>{
  const path=new URL(req.url).pathname.replace(/^\/api\/v1\/media\/?/,"");
  await env.DB.prepare("INSERT INTO user_profiles(id,email,created_at) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET email=excluded.email").bind(user.sub,user.email??null,stamp()).run();
  if(req.method==="GET"&&path==="quota")return json(await usage(env,user.sub),200,h);
