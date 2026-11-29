@@ -56,6 +56,6 @@ test("CORS never reflects an unapproved origin and oversized bodies are rejected
  r=await worker.fetch(new Request("https://worker.test/api/v1/trading/events",{method:"OPTIONS",headers:{Origin:"https://app.example.test"}}),env);
  assert.equal(r.headers.get("access-control-allow-origin"),"https://app.example.test");
  const huge="x".repeat(65*1024);
- r=await worker.fetch(new Request("https://worker.test/api/v1/trading/events",{method:"POST",headers:{Authorization:"Bearer malformed","Content-Type":"application/json"},body:huge}),env);
- assert.equal(r.status,401);
+ r=await worker.fetch(new Request("https://worker.test/api/v1/trading/events",{method:"POST",headers:{Authorization:"Bearer "+await token(),"Content-Type":"application/json"},body:huge}),env);
+ assert.equal(r.status,413);
 });
