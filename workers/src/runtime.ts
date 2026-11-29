@@ -67,7 +67,7 @@ async function loadSandboxFiles(env:Env,user:string,fileIds:unknown){
   const bytes=new TextEncoder().encode(content).length;if(bytes>262144||total+bytes>524288)throw Error("sandbox_file_size_limit");
   total+=bytes;
   let name=String(row.filename||"attachment.txt").replace(/[^a-zA-Z0-9._-]/g,"_").slice(0,100)||"attachment.txt";if(name==="."||name==="..")name="attachment-"+mounted.length+".txt";
-  if(names.has(name))name=String(mounted.length+1)+"_"+name;names.add(name);
+  const baseName=name;let suffix=1;while(names.has(name))name=String(suffix++)+"_"+baseName;names.add(name);
   mounted.push({name,content});
  }
  return mounted;
