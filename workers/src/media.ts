@@ -1,4 +1,4 @@
-type User={sub:string};
+type User={sub:string;email?:string};
 type AIService={run(model:string,input:Record<string,unknown>):Promise<any>};
 type Bucket={put(key:string,value:ArrayBuffer|Uint8Array,options?:any):Promise<any>;get(key:string):Promise<any>};
 type Env={DB:D1Database;AI?:AIService;MEDIA_BUCKET?:Bucket;MEDIA_VIDEO_ENABLED?:string};
@@ -38,6 +38,7 @@ async function usage(env:Env,user:string){
 }
 export async function handleMediaApi(req:Request,env:Env,user:User,h:Headers):Promise<Response>{
  const path=new URL(req.url).pathname.replace(/^\/api\/v1\/media\/?/,"");
+ await env.DB.prepare("INSERT INTO user_profiles(id,email,created_at) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET email=excluded.email").bind(user.sub,user.email??null,stamp()).run();
  if(req.method==="GET"&&path==="quota")return json(await usage(env,user.sub),200,h);
  if(req.method==="GET"&&path==="jobs"){const r=await env.DB.prepare("SELECT id,media_type,provider,model,prompt,status,error_code,result_json,created_at,updated_at FROM media_jobs WHERE user_id=? ORDER BY created_at DESC LIMIT 50").bind(user.sub).all<any>();return json({items:(r.results||[]).map((x:any)=>({...x,result:x.result_json?JSON.parse(x.result_json):null}))},200,h);}
  if(req.method==="GET"&&path==="library"){const r=await env.DB.prepare("SELECT id,job_id,kind,filename,mime_type,size_bytes,prompt,model,width,height,metadata_json,created_at FROM media_assets WHERE user_id=? ORDER BY created_at DESC LIMIT 100").bind(user.sub).all<any>();return json({items:(r.results||[]).map((x:any)=>({...x,metadata:JSON.parse(x.metadata_json),download_url:"/api/v1/media/assets/"+x.id}))},200,h);}
