@@ -1,0 +1,11 @@
+{$RENDERER_DOMAIN} {
+  encode zstd gzip
+  @health path /health
+  handle @health {
+    reverse_proxy media-renderer:8080
+  }
+  handle /v1/* {
+    reverse_proxy media-renderer:8080
+  }
+  respond "Not found" 404
+}
