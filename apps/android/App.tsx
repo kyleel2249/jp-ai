@@ -464,14 +464,22 @@ export default function App() {
   };
 
   const exportConversationFile = async (item: LocalConversation) => {
-    if (!user || !apiConfigured) { shareConversation(item); return; }
+    const content = "# " + item.title + "\n\n" + item.messages.map(m => "## " + (m.role === "user" ? "You" : m.role) + "\n\n" + m.content + "\n\n---\n").join("\n");
+    const slug = item.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48) || "conversation";
     try {
-      const content = "# " + item.title + "\n\n" + item.messages.map(m => "## " + (m.role === "user" ? "You" : m.role) + "\n\n" + m.content + "\n\n---\n").join("\n");
-      const slug = item.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48) || "conversation";
+      if (!user || !apiConfigured) {
+        const directory = FileSystem.cacheDirectory || FileSystem.documentDirectory;
+        if (!directory) throw new Error("No writable export directory");
+        const uri = directory + slug + "-" + Date.now() + ".md";
+        await FileSystem.writeAsStringAsync(uri, content, { encoding: FileSystem.EncodingType.UTF8 });
+        if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(uri, { mimeType: "text/markdown", dialogTitle: "Export " + item.title });
+        else Alert.alert("Export created", "Markdown file saved locally: " + uri);
+        return;
+      }
       const saved = await exportRuntimeFile(await user.getIdToken(), { filename: slug + ".md", mime_type: "text/markdown", content });
       await downloadLibraryFile(saved);
       Alert.alert("Export created", "A Markdown copy was saved to your private Jopearl file library.");
-    } catch { Alert.alert("Export unavailable", "Could not create the export in your private file library."); }
+    } catch { Alert.alert("Export unavailable", "Could not create or share the Markdown export."); }
   };
 
   const syncLabel = !apiConfigured ? "Saved on this device · cloud sync not configured"
