@@ -1,0 +1,129 @@
+export interface Env {
+  DB: D1Database;
+  FIREBASE_PROJECT_ID: string;
+  ALLOWED_ORIGINS?: string;
+}
+type Claims = { sub: string; user_id?: string; aud: string; iss: string; exp: number; iat: number; auth_time?: number; email?: string; email_verified?: boolean };
+const MAX_BODY = 64 * 1024;
+const WINDOW_SECONDS = 60;
+const MAX_REQUESTS = 60;
+const json = (data: unknown, status = 200, headers: HeadersInit = {}) =>
+  new Response(JSON.stringify(data), { status, headers: { "content-type":"application/json; charset=utf-8", "cache-control":"no-store", "x-content-type-options":"nosniff", "referrer-policy":"no-referrer", ...headers } });
+function cors(request: Request, env: Env): Headers {
+  const h = new Headers();
+  const origin = request.headers.get("Origin");
+  const allowed = (env.ALLOWED_ORIGINS ?? "").split(",").map(x=>x.trim()).filter(Boolean);
+  if (origin && allowed.includes(origin)) {
+    h.set("access-control-allow-origin", origin); h.set("vary","Origin");
+    h.set("access-control-allow-headers","Authorization, Content-Type, X-Request-ID");
+    h.set("access-control-allow-methods","GET, POST, OPTIONS");
+  }
+  return h;
+}
+function b64url(input: string): Uint8Array {
+  const s = input.replace(/-/g,"+").replace(/_/g,"/");
+  const raw = atob(s + "=".repeat((4-s.length%4)%4));
+  return Uint8Array.from(raw,c=>c.charCodeAt(0));
+}
+function asArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return copy.buffer;
+}
+let jwksCache: { expires: number; keys: JsonWebKey[] } | undefined;
+async function firebaseClaims(token: string, project: string): Promise<Claims> {
+  const parts=token.split(".");
+  if(parts.length!==3) throw new Error("invalid_token");
+  const header=JSON.parse(new TextDecoder().decode(b64url(parts[0])));
+  if(header.alg!=="RS256" || typeof header.kid!=="string") throw new Error("invalid_token");
+  if(!jwksCache || jwksCache.expires<Date.now()) {
+    const response=await fetch("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com");
+    if(!response.ok) throw new Error("identity_unavailable");
+    const body=await response.json() as {keys:JsonWebKey[]};
+    jwksCache={keys:body.keys,expires:Date.now()+50*60*1000};
+  }
+  const jwk=jwksCache.keys.find(k=>(k as JsonWebKey & {kid?:string}).kid===header.kid);
+  if(!jwk) { jwksCache=undefined; throw new Error("invalid_token"); }
+  const key=await crypto.subtle.importKey("jwk",jwk,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
+  const signature=asArrayBuffer(b64url(parts[2]));
+  const signedData=asArrayBuffer(new TextEncoder().encode(parts[0]+"."+parts[1]));
+  const valid=await crypto.subtle.verify("RSASSA-PKCS1-v1_5",key,signature,signedData);
+  if(!valid) throw new Error("invalid_token");
+  const c=JSON.parse(new TextDecoder().decode(b64url(parts[1]))) as Claims;
+  const now=Math.floor(Date.now()/1000);
+  if(c.aud!==project || c.iss!==`https://securetoken.google.com/${project}` ||
+     !c.sub || c.sub.length>128 || !Number.isFinite(c.exp) || c.exp<=now ||
+     !Number.isFinite(c.iat) || c.iat>now+300 || c.iat<now-3600*24 ||
+     (c.auth_time!==undefined && c.auth_time>now+300)) throw new Error("invalid_token");
+  return c;
+}
+async function authenticate(request:Request,env:Env):Promise<Claims|null> {
+  const value=request.headers.get("Authorization")??"";
+  const match=/^Bearer ([A-Za-z0-9._~-]+)$/.exec(value);
+  if(!match) return null;
+  return firebaseClaims(match[1],env.FIREBASE_PROJECT_ID);
+}
+async function limited(env:Env, key:string):Promise<boolean> {
+  const now=Math.floor(Date.now()/1000), bucket=Math.floor(now/WINDOW_SECONDS)*WINDOW_SECONDS;
+  const result=await env.DB.prepare(`INSERT INTO rate_limits (rate_key, window_start, hits) VALUES (?, ?, 1)
+    ON CONFLICT(rate_key) DO UPDATE SET hits=CASE WHEN window_start=? THEN hits+1 ELSE 1 END,
+    window_start=? RETURNING hits`).bind(key,bucket,bucket,bucket).first<{hits:number}>();
+  return (result?.hits??MAX_REQUESTS+1)>MAX_REQUESTS;
+}
+async function bodyJson(request:Request):Promise<any> {
+  const length=Number(request.headers.get("content-length")??0);
+  if(!Number.isFinite(length)||length>MAX_BODY) throw new Error("body_too_large");
+  const text=await request.text();
+  if(new TextEncoder().encode(text).length>MAX_BODY) throw new Error("body_too_large");
+  return JSON.parse(text);
+}
+export default {
+ async fetch(request:Request,env:Env):Promise<Response> {
+  const headers=cors(request,env);
+  if(request.method==="OPTIONS") return new Response(null,{status:204,headers});
+  const url=new URL(request.url);
+  if(url.pathname==="/health" && request.method==="GET") return json({status:"ok",service:"jopearl-ai-worker",mode:"on-demand-paper"},200,headers);
+  if(url.pathname==="/ready" && request.method==="GET") {
+    try { await env.DB.prepare("SELECT 1").first(); return json({status:"ready",database:"ok",migrations:"managed-by-d1"},200,headers); }
+    catch { return json({status:"not_ready",database:"unavailable"},503,headers); }
+  }
+  if(!url.pathname.startsWith("/api/v1/")) return json({detail:"Not found"},404,headers);
+  if(request.method!=="GET" && request.method!=="POST") return json({detail:"Method not allowed"},405,headers);
+  const requestId=request.headers.get("X-Request-ID")?.slice(0,80)??crypto.randomUUID();
+  try {
+    const claims=await authenticate(request,env);
+    if(!claims) return json({detail:"Bearer token required"},401,headers);
+    if(await limited(env,claims.sub)) {
+      const retryHeaders = new Headers(headers);
+      retryHeaders.set("retry-after","60");
+      return json({detail:"Too many requests"},429,retryHeaders);
+    }
+    if(url.pathname==="/api/v1/auth/me" && request.method==="GET")
+      return json({uid:claims.sub,email:claims.email??null,email_verified:claims.email_verified??false},200,headers);
+    if(url.pathname==="/api/v1/trading/events" && request.method==="POST") {
+      const body=await bodyJson(request);
+      if(!body || typeof body!=="object" || !Array.isArray(body.events) || body.events.length<1 || body.events.length>100)
+        return json({detail:"events must contain 1 to 100 items"},422,headers);
+      const statements=[];
+      for(const event of body.events) {
+        if(!event || typeof event.type!=="string" || !/^[a-z][a-z0-9_.-]{1,63}$/.test(event.type))
+          return json({detail:"Invalid event type"},422,headers);
+        const payload=JSON.stringify(event.payload??{});
+        if(payload.length>8192) return json({detail:"Event payload too large"},413,headers);
+        statements.push(env.DB.prepare("INSERT INTO event_inbox (id,user_id,event_type,payload_json,created_at) VALUES (?,?,?,?,?)")
+          .bind(crypto.randomUUID(),claims.sub,event.type,payload,Math.floor(Date.now()/1000)));
+      }
+      await env.DB.batch(statements);
+      return json({accepted:statements.length,processed:0,mode:"ingest-only",notice:"Events are durably queued; trading execution is not enabled in this migration phase."},202,headers);
+    }
+    return json({detail:"Not found"},404,headers);
+  } catch(e) {
+    const message=e instanceof Error?e.message:"";
+    if(message==="invalid_token") return json({detail:"Invalid or expired identity token"},401,headers);
+    if(message==="identity_unavailable") return json({detail:"Identity verification temporarily unavailable"},503,headers);
+    if(message==="body_too_large") return json({detail:"Request body too large"},413,headers);
+    if(e instanceof SyntaxError) return json({detail:"Invalid JSON"},400,headers);
+    return json({detail:"Internal server error",request_id:requestId},500,headers);
+  }
+ }
+};
