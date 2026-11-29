@@ -110,18 +110,18 @@ export type AgentDispatchResult = {
 };
 
 export async function dispatchAgent(
-  token: string, agent: SpecialistAgent, task: string, conversationId: string, jpAlphaMode: JPAlphaMode = "auto",
+  token: string, agent: SpecialistAgent, task: string, conversationId: string, jpAlphaMode: JPAlphaMode = "auto", attachmentIds: string[] = [],
 ): Promise<AgentDispatchResult> {
   const path = agent === "jp_alpha" ? "/jp-alpha/run"
     : agent === "orchestrator" ? "/agents/orchestrate"
       : agent === "software_delivery" || agent === "frontend_experience" ? "/agents/team-dispatch" : "/agents/dispatch";
   const body = agent === "jp_alpha"
-    ? { task, conversation_id: conversationId, mode: jpAlphaMode }
+    ? { task, conversation_id: conversationId, mode: jpAlphaMode, attachment_ids: attachmentIds.slice(0,4) }
     : agent === "orchestrator"
-      ? { task, conversation_id: conversationId }
+      ? { task, conversation_id: conversationId, attachment_ids: attachmentIds.slice(0,4) }
       : agent === "software_delivery" || agent === "frontend_experience"
-        ? { team: agent, task, conversation_id: conversationId }
-        : { agent, task, conversation_id: conversationId };
+        ? { team: agent, task, conversation_id: conversationId, attachment_ids: attachmentIds.slice(0,4) }
+        : { agent, task, conversation_id: conversationId, attachment_ids: attachmentIds.slice(0,4) };
   const result = await request<AgentDispatchResult>(token, path, {
     method: "POST",
     body: JSON.stringify(body),
