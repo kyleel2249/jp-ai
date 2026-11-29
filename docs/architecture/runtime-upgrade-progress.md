@@ -1,3 +1,11 @@
+# Hosting architecture decision — 2026-11-29 (supersedes older OCI notes)
+
+Oracle Cloud is removed from Jopearl AI and JP-Alpha. Render is also excluded. The accepted hosting architecture is Cloudflare-first: Workers, D1, R2, Vectorize, Queues/Workflows/Cron and Cloudflare Browser Run where the relevant feature and account limits permit. The Oracle deployment guide, OCI cloud-init, Docker Compose/Caddy stack and Oracle SSH deployment workflow have been deleted from the repository. Older sections below that describe OCI deployment, OCI fallback URLs, OCI secrets, GHCR images or Oracle browser/media workers are historical implementation notes, not current deployment instructions. Do not create OCI credentials or configure OCI/Render services.
+
+The deletion of OCI deployment files does not magically make the external FFmpeg renderer or interactive Playwright browser worker run inside Workers. Those features must be replaced with Cloudflare-native capabilities where feasible, or left disabled until a separately approved provider is selected. Browser Run is subject to Cloudflare account quotas; Cloudflare Free is not unlimited compute. Remove any remaining OCI fallback code, OCI-only environment bindings and obsolete image-build workflows in a follow-up code audit before claiming the codebase is fully OCI-free.
+
+---
+
 # Jopearl AI runtime upgrade progress
 
 Updated: 2026-11-29
