@@ -9,5 +9,5 @@
     "outDir": ".test-dist",
     "rootDir": "src"
   },
-  "include": ["src/engine.ts", "src/paper-api.ts", "src/index.ts"]
+  "include": ["src/engine.ts", "src/paper-api.ts", "src/index.ts", "src/orderbook.ts"]
 }
