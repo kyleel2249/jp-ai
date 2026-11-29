@@ -13,6 +13,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
+from app.api.conversations import _ensure_profile
 from app.db.models import ProviderCredential
 from app.db.session import get_db_session
 from app.security.auth import require_user
@@ -89,14 +90,19 @@ async def add_credential(payload: CredentialCreate, user: CurrentUser, db: Datab
     secret = payload.api_key.get_secret_value().strip()
     if not secret:
         raise HTTPException(status_code=422, detail="API key cannot be empty")
+    await _ensure_profile(db, user)
     preset = PROVIDERS[payload.provider]
-    if payload.make_default:
+    existing_default = (await db.execute(select(ProviderCredential.id).where(
+        ProviderCredential.user_id == user["uid"], ProviderCredential.is_default.is_(True)
+    ).limit(1))).scalar_one_or_none()
+    make_default = payload.make_default or existing_default is None
+    if make_default:
         await db.execute(update(ProviderCredential).where(
             ProviderCredential.user_id == user["uid"]).values(is_default=False))
     row = ProviderCredential(user_id=user["uid"], provider=payload.provider,
         label=payload.label.strip(), encrypted_key=_encrypt(secret),
         model=payload.model or preset["model"], base_url=preset["base_url"],
-        enabled=True, is_default=payload.make_default)
+        enabled=True, is_default=make_default)
     db.add(row)
     await db.commit()
     await db.refresh(row)
