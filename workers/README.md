@@ -65,10 +65,13 @@ The phone uses public Binance endpoints without an API key and pushes closed can
 3. Copy its database ID into `workers/wrangler.toml` in place of the placeholder.
 4. Keep `FIREBASE_PROJECT_ID = "jopearl-ai"` (Firebase project ID; not Android package ID `com.jpai.platform`).
 5. Keep `PAPER_TRADING_ENABLED = "false"`.
-6. Apply migrations `0001`, `0002` and `0003` to remote D1, then deploy the Worker.
-7. Check `/health` and `/ready`. Readiness stays 503 until all required tables exist.
-8. Set the GitHub Actions variable `EXPO_PUBLIC_API_BASE_URL` to the deployed HTTPS Worker URL and rebuild the APK.
-9. Only after the Android app is connected and the safety review is complete should the paper-execution gate be considered for enabling.
+6. In GitHub repository Settings → Secrets and variables → Actions, add secret `CLOUDFLARE_API_TOKEN` and variables `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_D1_DATABASE_ID`.
+7. Create a Cloudflare API token with Workers Scripts Edit and D1 Edit permissions for the correct account.
+8. From the GitHub Actions tab, run **Deploy Jopearl AI Cloudflare Worker**. It applies migrations `0001`, `0002`, `0003` to remote D1 and deploys with paper execution still locked.
+9. Copy the deployed HTTPS Worker URL from the workflow log. Set GitHub Actions variable `EXPO_PUBLIC_API_BASE_URL` to that URL.
+10. Run **Build Android APK** from Actions to build an APK configured for the Worker.
+11. Check `/health` and `/ready`. Readiness stays 503 until all required tables exist.
+12. Only after the Android app is connected and the safety review is complete should the paper-execution gate be considered for enabling.
 
 No Cloudflare account, D1 database ID, API token or deployment has been supplied in this session. Therefore no public Worker URL is active yet.
 
