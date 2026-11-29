@@ -75,7 +75,7 @@ export async function handleMediaApi(req:Request,env:Env,user:User,h:Headers):Pr
   let out:any;
   if(model.includes("flux-2-klein")){
    const form=new FormData();form.set("prompt",prompt);form.set("width",String(size[0]));form.set("height",String(size[1]));
-   if(source){const encoded=source.slice(source.indexOf(",")+1),bytes=decode(encoded),mime=source.slice(5,source.indexOf(";"))||"image/jpeg";if(bytes.length>4*1024*1024)throw new Error("source_image_too_large");form.set("input_image_0",new Blob([bytes as unknown as BlobPart],{type:mime}),"source-image");}
+   if(source){const encoded=source.slice(source.indexOf(",")+1),bytes=decode(encoded),mime=source.slice(5,source.indexOf(";"))||"image/jpeg";if(bytes.length>4*1024*1024)throw new Error("source_image_too_large");form.set("input_image_0",new Blob([bytes as any],{type:mime}),"source-image");}
    const serialized=new Response(form),contentType=serialized.headers.get("content-type");if(!serialized.body||!contentType)throw new Error("multipart_unavailable");
    out=await env.AI.run(model,{multipart:{body:serialized.body,contentType}});
   }else out=await env.AI.run(model,{prompt,width:size[0],height:size[1],num_steps:4});
