@@ -35,7 +35,7 @@ function keyBytes(env:Env):Uint8Array {
   return bytes;
 }
 function asArrayBuffer(bytes:Uint8Array):ArrayBuffer { const copy=new Uint8Array(bytes.byteLength);copy.set(bytes);return copy.buffer; }
-async function cipherKey(env:Env,usage:KeyUsage[]) {
+async function cipherKey(env:Env,usage:Array<"encrypt"|"decrypt">) {
   return crypto.subtle.importKey("raw",asArrayBuffer(keyBytes(env)),"AES-GCM",false,usage);
 }
 async function encryptKey(env:Env,secret:string) {
@@ -207,7 +207,7 @@ export async function handleAiApi(request:Request,env:Env,user:User,headers:Head
   return json({detail:"Not found"},404,headers);
 }
 const WORKFORCE=["general","research","writing","coding","analysis","planning","principal_software_architect","senior_full_stack_engineer","android_capacitor_engineer","backend_infrastructure_engineer","cybersecurity_specialist","devops_engineer","qa_automation_engineer","principal_frontend_architect","senior_software_engineer","html5_specialist","javascript_runtime_engineer","ui_ux_engineer","accessibility_specialist","application_security_engineer","performance_engineer","automated_testing_expert","ai_solutions_architect","ai_engineer","multi_agent_systems_engineer","quantitative_developer","trading_systems_engineer","financial_risk_specialist","data_scientist","data_engineer","cybersecurity_engineer","cloud_platform_engineer","database_engineer","blockchain_engineer","product_strategist","technology_entrepreneur","business_development_specialist","digital_transformation_consultant","web_application_developer","product_ux_designer","technical_writer_educator","research_scientist","computational_optimization_engineer","enterprise_systems_architect"];
-function selectRoles(task:string,mode:string){
+function selectRoles(task:string,mode:string):string[]{
   if(mode==="fast")return ["general","analysis"];
   if(mode==="deep")return [...new Set([...selectRoles(task,"auto"),"research","analysis","automated_testing_expert","financial_risk_specialist"])];
   if(mode==="consensus")return ["research","analysis","cybersecurity_specialist","automated_testing_expert"];
