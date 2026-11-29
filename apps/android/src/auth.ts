@@ -66,7 +66,7 @@ function authError(message: string) {
   error.code = code ? mapping[code] : "auth/unknown";
   return error;
 }
-async function firebaseRequest<T>(endpoint: string, body: Record<string, string>) {
+async function firebaseRequest<T>(endpoint: string, body: Record<string, string | boolean>) {
   requireConfig();
   let response: Response;
   try {
@@ -154,7 +154,7 @@ export async function signIn(email: string, password: string) {
   await ensureRestored();
   const data = await firebaseRequest<{
     localId: string; email?: string; idToken: string; refreshToken: string; expiresIn: string;
-  }>("accounts:signInWithPassword", { email, password, returnSecureToken: "true" });
+  }>("accounts:signInWithPassword", { email, password, returnSecureToken: true });
   await acceptAuthResponse(data);
 }
 export async function signUp(email: string, password: string) {
