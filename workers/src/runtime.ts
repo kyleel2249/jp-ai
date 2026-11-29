@@ -54,44 +54,30 @@ export async function executeRuntimeTool(env:Env,user:string,name:string,args:an
 
 function decode64(s:string){if(!/^[A-Za-z0-9+/]*={0,2}$/.test(s)||s.length>8*1024*1024)throw Error("invalid_base64");const x=atob(s);return Uint8Array.from(x,ch=>ch.charCodeAt(0))}
 function splitChunks(value:string){const words=value.split(/\s+/),out:string[]=[];let part="";for(const word of words){if((part+" "+word).length>2200){if(part)out.push(part);part=word}else part+=(part?" ":"")+word}if(part)out.push(part);return out.slice(0,200)}
-async function loadSandboxFiles(env:Env,user:string,fileIds:unknown){
- if(fileIds===undefined||fileIds===null)return [] as Array<{name:string;content:string}>;
- if(!Array.isArray(fileIds)||fileIds.length>3)throw Error("sandbox_file_limit");
+async function loadSandboxFiles(env:Env,user:string,fileIds:unknown,workspaceId?:string){
  const mounted:Array<{name:string;content:string}>=[];let total=0;const names=new Set<string>();
- for(const rawId of fileIds){
-  const fileId=String(rawId||"");if(!/^[0-9a-f-]{36}$/i.test(fileId))throw Error("invalid_sandbox_file_id");
-  const row=await env.DB.prepare("SELECT id,filename,mime_type,size_bytes FROM file_assets WHERE id=? AND user_id=?").bind(fileId,user).first<any>();
-  if(!row)throw Error("sandbox_file_not_found");
-  const chunks=await env.DB.prepare("SELECT content FROM knowledge_chunks WHERE user_id=? AND file_id=? ORDER BY chunk_index ASC LIMIT 101").bind(user,fileId).all<any>();
-  if((chunks.results||[]).length>100)throw Error("sandbox_file_chunk_limit");
-  const content=(chunks.results||[]).map((x:any)=>String(x.content||"")).join("\n");
-  if(!content)throw Error("sandbox_file_not_indexed");
-  const bytes=new TextEncoder().encode(content).length;if(bytes>262144||total+bytes>524288)throw Error("sandbox_file_size_limit");
-  total+=bytes;
-  let name=String(row.filename||"attachment.txt").replace(/[^a-zA-Z0-9._-]/g,"_").slice(0,100)||"attachment.txt";if(name==="."||name==="..")name="attachment-"+mounted.length+".txt";
-  const baseName=name;let suffix=1;while(names.has(name))name=String(suffix++)+"_"+baseName;names.add(name);
-  mounted.push({name,content});
- }
+ if(fileIds!==undefined&&fileIds!==null){if(!Array.isArray(fileIds)||fileIds.length>3)throw Error("sandbox_file_limit");for(const rawId of fileIds){const fileId=String(rawId||"");if(!/^[0-9a-f-]{36}$/i.test(fileId))throw Error("invalid_sandbox_file_id");const row=await env.DB.prepare("SELECT id,filename FROM file_assets WHERE id=? AND user_id=?").bind(fileId,user).first<any>();if(!row)throw Error("sandbox_file_not_found");const chunks=await env.DB.prepare("SELECT content FROM knowledge_chunks WHERE user_id=? AND file_id=? ORDER BY chunk_index ASC LIMIT 101").bind(user,fileId).all<any>();if((chunks.results||[]).length>100)throw Error("sandbox_file_chunk_limit");const content=(chunks.results||[]).map((x:any)=>String(x.content||"")).join("\n");if(!content)throw Error("sandbox_file_not_indexed");const bytes=new TextEncoder().encode(content).length;if(bytes>262144||total+bytes>524288)throw Error("sandbox_file_size_limit");total+=bytes;let name=String(row.filename||"attachment.txt").replace(/[^a-zA-Z0-9._-]/g,"_").slice(0,100)||"attachment.txt";if(name==="."||name==="..")name="attachment-"+mounted.length+".txt";const base=name;let suffix=1;while(names.has(name))name=String(suffix++)+"_"+base;names.add(name);mounted.push({name,content});}}
+ if(workspaceId){if(!/^[0-9a-f-]{36}$/i.test(workspaceId))throw Error("invalid_workspace_id");const workspace=await env.DB.prepare("SELECT id FROM interpreter_workspaces WHERE id=? AND user_id=?").bind(workspaceId,user).first<any>();if(!workspace)throw Error("workspace_not_found");const rows=await env.DB.prepare("SELECT filename,content,size_bytes FROM interpreter_workspace_files WHERE workspace_id=? AND user_id=? ORDER BY filename LIMIT 21").bind(workspaceId,user).all<any>();if((rows.results||[]).length>20)throw Error("workspace_file_count_limit");for(const row of rows.results||[]){const name=String(row.filename||""),content=String(row.content||""),bytes=new TextEncoder().encode(content).length;if(!/^[A-Za-z0-9._-]{1,100}$/.test(name)||name==="."||name===".."||names.has(name))throw Error("workspace_filename_invalid");if(bytes>65536||total+bytes>524288)throw Error("workspace_file_size_limit");names.add(name);total+=bytes;mounted.push({name,content});}}
  return mounted;
 }
-async function runIsolatedCode(env:Env,user:string,language:string,source:string,fileIds:unknown=[]){
+async function runIsolatedCode(env:Env,user:string,language:string,source:string,fileIds:unknown=[],workspaceId?:string){
  const lang=language.toLowerCase();if(!["javascript","js","python","py"].includes(lang))throw Error("unsupported_language");
  if(!source.trim())throw Error("empty_code");if(source.length>15000)throw Error("code_size_limit");
- const mountedFiles=await loadSandboxFiles(env,user,fileIds);
+ const mountedFiles=await loadSandboxFiles(env,user,fileIds,workspaceId);
  if(!env.BROWSER)throw Error("sandbox_unavailable");
- const python=lang==="python"||lang==="py";
+ const python=lang==="python"||lang==="py";\n const allowedPackages=new Set(["numpy","pandas","scipy","matplotlib","sympy"]);let packages:string[]=[];if(workspaceId){const w=await env.DB.prepare("SELECT packages_json FROM interpreter_workspaces WHERE id=? AND user_id=?").bind(workspaceId,user).first<any>();try{packages=JSON.parse(w?.packages_json||"[]")}catch{}if(!Array.isArray(packages)||packages.length>5||packages.some((x:string)=>!allowedPackages.has(x)))throw Error("workspace_package_policy_violation");}if(!python&&packages.length)throw Error("packages_require_python");
  const browser=await puppeteer.launch(env.BROWSER,{guardrails:{allowedDomains:python?["cdn.jsdelivr.net"]:[]}});
  let timer:any;
  try{
   const page=await browser.newPage();page.setDefaultTimeout(5000);await page.goto("about:blank",{waitUntil:"load",timeout:5000});
   await page.evaluate((files:any[])=>{(globalThis as any).__jopearlMountedFiles=files},mountedFiles);if(python)await page.addScriptTag({url:"https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pyodide.js"});
-  const execution=python?page.evaluate(async(code:string)=>{
-   const g=globalThis as any,py=await g.loadPyodide({indexURL:"https://cdn.jsdelivr.net/pyodide/v314.0.8/full/"}),stdout:string[]=[],stderr:string[]=[];let outSize=0,errSize=0;
+  const execution=python?page.evaluate(async(code:string,packages:string[])=>{
+   const g=globalThis as any,py=await g.loadPyodide({indexURL:"https://cdn.jsdelivr.net/pyodide/v314.0.8/full/"}),stdout:string[]=[],stderr:string[]=[];let outSize=0,errSize=0;if(packages.length)await py.loadPackage(packages);
    const blockNetwork=()=>{for(const key of ["fetch","XMLHttpRequest","WebSocket","EventSource","Worker","SharedWorker","RTCPeerConnection","webkitRTCPeerConnection","WebTransport"]){try{Object.defineProperty(g,key,{value:()=>{throw new Error("network and worker APIs are disabled in this sandbox")},configurable:false,writable:false})}catch{}}try{Object.defineProperty(g.navigator,"sendBeacon",{value:()=>false,configurable:false})}catch{}};
    blockNetwork();py.FS.mkdirTree("/workspace");for(const file of (g as any).__jopearlMountedFiles||[])py.FS.writeFile("/workspace/"+file.name,file.content);py.setStdout({batched:(s:string)=>{if(outSize<10000){const part=String(s).slice(0,10000-outSize);stdout.push(part);outSize+=part.length}}});py.setStderr({batched:(s:string)=>{if(errSize<4000){const part=String(s).slice(0,4000-errSize);stderr.push(part);errSize+=part.length}}});
    const value=await py.runPythonAsync(code);let result="";try{result=value===undefined||value===null?"":String(value)}finally{value?.destroy?.()}
    return {stdout:stdout.join(""),stderr:stderr.join(""),result};
-  },source):page.evaluate(async(code:string)=>{
+  },source,packages):page.evaluate(async(code:string)=>{
    const g=globalThis as any;for(const key of ["fetch","XMLHttpRequest","WebSocket","EventSource","Worker","SharedWorker"]){try{Object.defineProperty(g,key,{value:()=>{throw new Error("network and worker APIs are disabled in this sandbox")},configurable:false,writable:false})}catch{}}try{Object.defineProperty(g.navigator,"sendBeacon",{value:()=>false,configurable:false})}catch{}
    const lines:string[]=[];let outSize=0;const emit=(s:string)=>{if(outSize<10000){const part=String(s).slice(0,10000-outSize);lines.push(part);outSize+=part.length}};const safeConsole={log:(...args:any[])=>emit(args.map(v=>typeof v==="string"?v:JSON.stringify(v)).join(" ")),error:(...args:any[])=>emit("[error] "+args.map(v=>String(v)).join(" ")),warn:(...args:any[])=>emit("[warn] "+args.map(v=>String(v)).join(" "))};
    const files:any=Object.create(null);for(const file of (g as any).__jopearlMountedFiles||[])files[file.name]=file.content;Object.freeze(files);
@@ -100,7 +86,7 @@ async function runIsolatedCode(env:Env,user:string,language:string,source:string
    return {stdout:lines.join("\n"),stderr:"",result};
   },source);
   const output=await Promise.race([execution,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error("sandbox_timeout")),25000)})]) as {stdout:string;stderr:string;result:string};
-  const response={language:python?"python":"javascript",mounted_files:mountedFiles.map(x=>x.name),workspace_mode:"ephemeral_read_only_source_copies",stdout:str(output.stdout,10000),stderr:str(output.stderr,4000),result:str(output.result,10000),execution_limit_ms:25000,network_access:"blocked except Pyodide CDN bootstrap"};
+  const response={language:python?"python":"javascript",mounted_files:mountedFiles.map(x=>x.name),workspace_id:workspaceId||null,workspace_mode:workspaceId?"persistent_workspace_file_mount":"ephemeral_read_only_source_copies",packages,stdout:str(output.stdout,10000),stderr:str(output.stderr,4000),result:str(output.result,10000),execution_limit_ms:25000,network_access:"blocked except Pyodide CDN bootstrap"};
   await audit(env,user,"code_interpreter",{language:response.language,source_bytes:source.length,mounted_file_count:mountedFiles.length},"succeeded",JSON.stringify({stdout:response.stdout.slice(0,500),result:response.result.slice(0,500)}));
   return response;
  }catch(e){const message=e instanceof Error?e.message:"sandbox_execution_failed";await audit(env,user,"code_interpreter",{language:python?"python":"javascript",source_bytes:source.length},"failed",message);throw e}
