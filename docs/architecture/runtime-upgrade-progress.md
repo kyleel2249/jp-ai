@@ -52,9 +52,9 @@ Updated: 2026-11-29
 
 ## Verification status
 
-- Worker typecheck and test suite passed on commit a85b9a55c1fad1208c67e8c345c4b880ba67ee7a (run 46300798958).
-- Earlier Android App CI passed on commit f843ebff18abed3d43d4b645a1704ab7b9ac34df (run 46300424420). A newer Android CI run is queued for the latest UI change; the latest APK build is also pending.
-- The latest MCP approval-expiry tests and current changes are still running through Worker CI; verify their run before treating the final main branch as fully green.
+- Worker typecheck and tests passed on commit 9de7739e41cb0494501335b2184156022643af4c (run 46300873562), including the MCP approval-expiry regression test. The hybrid retrieval tests passed on commit a85b9a55c1fad1208c67e8c345c4b880ba67ee7a (run 46300798958).
+- Android App CI passed on commit 462318412a2d3b8c54742b62acc8d58ada37b9a4 (run 46300885437).
+- The Android APK build for that app commit is pending as run 46300885455; no APK artifact is claimed until it completes.
 - D1 migration 0009 and the Browser Run binding must be applied/activated by the Cloudflare deployment workflow.
 - No production deployment, live Browser Run execution, or physical Android end-to-end verification is claimed.
 
