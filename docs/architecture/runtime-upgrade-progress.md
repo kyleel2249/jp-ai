@@ -112,3 +112,11 @@ Interactive computer-use (click/type/screenshots/persistent sessions), MCP OAuth
 
 
 - Compensation failures now persist as a distinct `compensation_failed` workflow/step state with an auditable event, rather than leaving a workflow silently marked as compensating. The latest CI run for this small follow-up is still pending at the time of this documentation update.
+
+### Workflow and FX intelligence tranche — 2026-11-29
+
+- Workflow compensation now records a distinct failure state when an individual compensation action fails. It also refuses to report a fully compensated workflow if completed steps without compensation descriptors remain; these are surfaced as `compensation_failed` for operator review.
+- Added authenticated `GET /api/v1/markets/fx?base=USD&quote=EUR` using Frankfurter and open.er-api reference endpoints. It validates currency codes, validates positive finite rates and timestamps, compares two sources, reports provider disagreement above 200 bps, and labels single-source/stale/disagreement results. The endpoint explicitly sets `trading_eligible=false`; these are daily/reference rates, not executable bid/ask prices.
+- Added automated tests for invalid currency codes, independent-source agreement and provider disagreement. FX CI verification is pending at this update.
+- FX source availability is external and not guaranteed; this does not deliver streaming institutional FX prices, broker connectivity, executable quotes or live trading readiness.
+
