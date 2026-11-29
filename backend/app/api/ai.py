@@ -12,12 +12,14 @@ from typing import Annotated
 from uuid import UUID
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.conversations import _owned_conversation
+from app.api.support import idempotent
+from app.core.http import payload_hash
 from app.core.config import get_settings
 from app.db.models import Message
 from app.db.session import get_db_session
@@ -50,9 +52,14 @@ class _UserWindow:
         if not queue:
             self.hits.pop(uid, None)
         if len(self.hits) > 10_000:
-            for key in list(self.hits)[:2_000]:
-                if not self.hits[key]:
+            cutoff = now - 60
+            for key, hits in list(self.hits.items()):
+                while hits and hits[0] <= cutoff:
+                    hits.popleft()
+                if not hits:
                     self.hits.pop(key, None)
+                if len(self.hits) <= 8_000:
+                    break
         return True
 
 
@@ -124,7 +131,8 @@ async def status(_: CurrentUser) -> dict:
 
 @router.post("/generate")
 async def generate(payload: GenerateRequest, request: Request,
-                   user: CurrentUser, db: Database) -> dict:
+                   user: CurrentUser, db: Database,
+                   idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key", min_length=8, max_length=128)] = None) -> dict:
     settings = get_settings()
     if not _window.allow(user["uid"], settings.ai_requests_per_minute):
         raise HTTPException(status_code=429, detail="AI request limit reached",
@@ -143,27 +151,31 @@ async def generate(payload: GenerateRequest, request: Request,
     messages = [{"role": "system", "content": settings.ai_system_prompt}]
     messages.extend({"role": item.role, "content": item.content}
                     for item in history if item.role in {"user", "assistant"})
-    content, model_name, usage = await _complete(messages)
-    assistant = Message(
-        conversation_id=conversation.id,
-        user_id=user["uid"],
-        role="assistant",
-        content=content,
-        model_provider=settings.ai_provider,
-        model_name=model_name,
-        token_usage=usage,
-    )
-    db.add(assistant)
-    await db.commit()
-    await db.refresh(assistant)
-    return {
-        "id": str(assistant.id),
-        "conversation_id": str(conversation.id),
-        "role": "assistant",
-        "content": assistant.content,
-        "model_provider": assistant.model_provider,
-        "model_name": assistant.model_name,
-        "usage": usage,
-        "created_at": assistant.created_at,
-        "request_id": getattr(request.state, "request_id", None),
-    }
+    async def operation() -> dict:
+        content, model_name, usage = await _complete(messages)
+        assistant = Message(
+            conversation_id=conversation.id,
+            user_id=user["uid"],
+            role="assistant",
+            content=content,
+            model_provider=settings.ai_provider,
+            model_name=model_name,
+            token_usage=usage,
+        )
+        db.add(assistant)
+        await db.flush()
+        await db.refresh(assistant)
+        return {
+            "id": str(assistant.id),
+            "conversation_id": str(conversation.id),
+            "role": "assistant",
+            "content": assistant.content,
+            "model_provider": assistant.model_provider,
+            "model_name": assistant.model_name,
+            "usage": usage,
+            "created_at": assistant.created_at,
+            "request_id": getattr(request.state, "request_id", None),
+        }
+
+    request_hash = payload_hash(f"ai.generate:{conversation.id}", {"message": payload.message})
+    return await idempotent(db, user["uid"], idempotency_key, request_hash, operation)
