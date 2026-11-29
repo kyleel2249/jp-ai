@@ -20,13 +20,32 @@ async function semanticFileSearch(env:Env,user:string,q:string){
  let queryVector:number[]|null=null;
  try{const e=await env.AI.run("@cf/baai/bge-base-en-v1.5",{text:[q.slice(0,2000)]});if(Array.isArray(e?.data?.[0]))queryVector=e.data[0].map(Number)}catch{/* lexical fallback below */}
  if(!queryVector)return {mode:"lexical_fallback",results:await fileSearch(env,user,q)};
- const [lexical,rows]=await Promise.all([fileSearch(env,user,q),env.DB.prepare("SELECT k.id,k.file_id,k.source,k.content,k.embedding_json FROM knowledge_chunks k WHERE k.user_id=? AND k.embedding_json IS NOT NULL ORDER BY k.created_at DESC LIMIT 400").bind(user).all<any>()]);
- const semantic=(rows.results||[]).map((x:any)=>{let vector:number[]=[];try{const v=JSON.parse(x.embedding_json);if(Array.isArray(v))vector=v.map(Number)}catch{}return {...x,similarity:cosine(queryVector!,vector)}}).filter((x:any)=>x.similarity>=0.12).sort((a:any,b:any)=>b.similarity-a.similarity).slice(0,20);
+ const lexical=await fileSearch(env,user,q);
+ let semantic:any[]=[],mode="hybrid_lexical_vector_rrf",scanned=0;
+ if(env.VECTORIZE){
+  try{
+   const response=await env.VECTORIZE.query(queryVector,{topK:20,filter:{user_id:user},returnMetadata:"all"});
+   const matches=(response.matches||[]).filter((m:any)=>typeof m.id==="string"&&/^[0-9a-f-]{36}$/i.test(m.id));
+   const ids=matches.map((m:any)=>m.id);
+   if(ids.length){
+    const placeholders=ids.map(()=>"?").join(",");
+    const rows=await env.DB.prepare("SELECT k.id AS chunk_id,k.file_id,f.filename,k.source,k.content FROM knowledge_chunks k LEFT JOIN file_assets f ON f.id=k.file_id WHERE k.user_id=? AND k.id IN ("+placeholders+")").bind(user,...ids).all<any>();
+    const byId=new Map((rows.results||[]).map((x:any)=>[x.chunk_id,x]));
+    semantic=matches.map((m:any)=>{const row=byId.get(m.id);return row?{...row,similarity:Number(m.score||0)}:null}).filter(Boolean);
+   }
+   mode="vectorize_hybrid_rrf";
+  }catch{/* D1 bounded semantic fallback below */}
+ }
+ if(!env.VECTORIZE||mode!=="vectorize_hybrid_rrf"){
+  const rows=await env.DB.prepare("SELECT k.id,k.file_id,k.source,k.content,k.embedding_json FROM knowledge_chunks k WHERE k.user_id=? AND k.embedding_json IS NOT NULL ORDER BY k.created_at DESC LIMIT 400").bind(user).all<any>();
+  scanned=(rows.results||[]).length;
+  semantic=(rows.results||[]).map((x:any)=>{let vector:number[]=[];try{const v=JSON.parse(x.embedding_json);if(Array.isArray(v))vector=v.map(Number)}catch{}return {chunk_id:x.id,file_id:x.file_id,source:x.source,content:x.content,similarity:cosine(queryVector!,vector)}}).filter((x:any)=>x.similarity>=0.12).sort((a:any,b:any)=>b.similarity-a.similarity).slice(0,20);
+ }
  const fused=new Map<string,any>();
  lexical.forEach((x:any,index:number)=>{const key=String(x.chunk_id||"");if(!key)return;fused.set(key,{...x,lexical_rank:index+1,semantic_similarity:null,hybrid_score:1/(60+index+1)})});
- semantic.forEach((x:any,index:number)=>{const key=String(x.id);const prior=fused.get(key)||{chunk_id:x.id,file_id:x.file_id,source:x.source,content:x.content,lexical_rank:null,hybrid_score:0};fused.set(key,{...prior,semantic_similarity:Number(x.similarity.toFixed(4)),hybrid_score:prior.hybrid_score+1/(60+index+1)})});
+ semantic.forEach((x:any,index:number)=>{const key=String(x.chunk_id||"");if(!key)return;const prior=fused.get(key)||{chunk_id:key,file_id:x.file_id,filename:x.filename,source:x.source,content:x.content,lexical_rank:null,hybrid_score:0};fused.set(key,{...prior,semantic_similarity:Number(Number(x.similarity).toFixed(4)),hybrid_score:prior.hybrid_score+1/(60+index+1)})});
  const ranked=[...fused.values()].sort((a:any,b:any)=>b.hybrid_score-a.hybrid_score).slice(0,8);
- return {mode:"hybrid_lexical_vector_rrf",scanned_chunks:(rows.results||[]).length,lexical_matches:lexical.length,semantic_matches:semantic.length,results:ranked};
+ return {mode,scanned_chunks:scanned,lexical_matches:lexical.length,semantic_matches:semantic.length,vector_index_enabled:!!env.VECTORIZE,results:ranked};
 }
 export async function executeRuntimeTool(env:Env,user:string,name:string,args:any){try{let result:any;if(name==="web_search")result=await searchWeb(str(args?.query,250));else if(name==="web_fetch")result=await fetchPage(str(args?.url,2000));else if(name==="calculator")result={expression:str(args?.expression,160),result:calc(str(args?.expression,160))};else if(name==="current_time")result={utc:new Date().toISOString()};else if(name==="file_search")result={results:await fileSearch(env,user,str(args?.query,500))};else if(name==="semantic_search")result=await semanticFileSearch(env,user,str(args?.query,500));else if(name==="file_export"){const filename=str(args?.filename,180)||"jopearl-export.md",content=str(args?.content,1500000),mime=str(args?.mime_type,100)||(/\.csv$/i.test(filename)?"text/csv":/\.json$/i.test(filename)?"application/json":/\.txt$/i.test(filename)?"text/plain":"text/markdown");result=await saveTextExport(env,user,filename,mime,content)}else if(name==="image_qa")result=await answerImageQuestion(env,user,str(args?.file_id,36),str(args?.question,2000));else if(name==="audio_transcribe")result=await transcribePrivateAudio(env,user,str(args?.file_id,36));else if(name==="browser_render")result=await renderPublicPage(env,user,str(args?.url,2048));else if(name==="code_interpreter"){const source=typeof args?.code==="string"?args.code:"";if(source.length>15000)throw Error("code_size_limit");result=await runIsolatedCode(env,user,str(args?.language,20),source)}else if(name==="memory_search"){const q="%"+str(args?.query,200).replace(/[%_]/g,"")+"%";const r=await env.DB.prepare("SELECT kind,content,updated_at FROM memories WHERE user_id=? AND content LIKE ? ORDER BY updated_at DESC LIMIT 8").bind(user,q).all<any>();result={items:r.results||[]}}else throw Error("tool_not_allowed");await audit(env,user,name,args,"succeeded",JSON.stringify(result));return result}catch(e){await audit(env,user,name,args,"failed",e instanceof Error?e.message:"failed");throw e}}
 
