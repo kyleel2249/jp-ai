@@ -1,4 +1,5 @@
 """Controlled specialist-agent registry and execution endpoint."""
+from datetime import UTC, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -108,6 +109,7 @@ async def dispatch(payload: AgentDispatch, user: CurrentUser, db: Database) -> d
         agent_name=payload.agent,
         status="running",
         input_json={"task": payload.task},
+        started_at=datetime.now(UTC),
     )
     db.add(execution)
     await db.commit()
@@ -117,6 +119,7 @@ async def dispatch(payload: AgentDispatch, user: CurrentUser, db: Database) -> d
             {"role": "user", "content": payload.task},
         ])
         execution.status = "succeeded"
+        execution.finished_at = datetime.now(UTC)
         execution.result_json = {"content": content, "model": model_name, "usage": usage}
         assistant_message = None
         if payload.conversation_id is not None:
@@ -140,11 +143,13 @@ async def dispatch(payload: AgentDispatch, user: CurrentUser, db: Database) -> d
                 "created_at": assistant_message.created_at if assistant_message else None}
     except HTTPException as exc:
         execution.status = "failed"
+        execution.finished_at = datetime.now(UTC)
         execution.error_code = str((exc.detail or {}).get("code", "AI_EXECUTION_FAILED"))[:80] if isinstance(exc.detail, dict) else "AI_EXECUTION_FAILED"
         await db.commit()
         raise
     except (SQLAlchemyError, RuntimeError, ValueError, TypeError):
         execution.status = "failed"
+        execution.finished_at = datetime.now(UTC)
         execution.error_code = "AI_EXECUTION_FAILED"
         await db.commit()
         raise HTTPException(status_code=502, detail="Agent execution failed") from None
