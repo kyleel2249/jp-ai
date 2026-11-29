@@ -107,7 +107,7 @@ def test_agent_catalog_is_authenticated():
             response = client.get("/api/v1/agents")
             assert response.status_code == 200
             ids = {agent["id"] for agent in response.json()["agents"]}
-            assert {"general", "research", "writing", "coding", "analysis", "planning"} <= ids
+            assert {"general", "research", "writing", "coding", "analysis", "planning", "orchestrator"} <= ids
             history = client.get("/api/v1/agents/executions")
             assert history.status_code == 200
             assert isinstance(history.json()["items"], list)
