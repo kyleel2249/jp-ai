@@ -5,11 +5,10 @@ import base64
 import os
 import uuid
 from typing import Annotated, Literal
-from urllib.parse import urlparse
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field, SecretStr, field_validator
+from pydantic import BaseModel, Field, SecretStr
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -69,15 +68,9 @@ class CredentialCreate(BaseModel):
     label: str = Field(default="My API key", min_length=1, max_length=100)
     api_key: SecretStr = Field(min_length=8, max_length=4096)
     model: str | None = Field(default=None, min_length=1, max_length=160)
-    base_url: str | None = Field(default=None, max_length=512)
     make_default: bool = False
 
-    @field_validator("base_url")
-    @classmethod
-    def https_only(cls, value: str | None) -> str | None:
-        if value is not None and urlparse(value).scheme != "https":
-            raise ValueError("Provider endpoints must use HTTPS")
-        return value.rstrip("/") if value else value
+
 
 @router.get("/providers")
 async def providers(_: CurrentUser) -> dict:
@@ -102,7 +95,7 @@ async def add_credential(payload: CredentialCreate, user: CurrentUser, db: Datab
             ProviderCredential.user_id == user["uid"]).values(is_default=False))
     row = ProviderCredential(user_id=user["uid"], provider=payload.provider,
         label=payload.label.strip(), encrypted_key=_encrypt(secret),
-        model=payload.model or preset["model"], base_url=payload.base_url or preset["base_url"],
+        model=payload.model or preset["model"], base_url=preset["base_url"],
         enabled=True, is_default=payload.make_default)
     db.add(row)
     await db.commit()
