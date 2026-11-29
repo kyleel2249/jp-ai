@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 export type LocalMessage = { id: string; role: "user"; content: string; createdAt: string };
 export type LocalConversation = { id: string; title: string; updatedAt: string; messages: LocalMessage[] };
-const key = (uid: string) => \`jopearl:conversations:v1:\${uid}\`;
+const key = (uid: string) => `jopearl:conversations:v1:${uid}`;
 export async function loadConversations(uid: string): Promise<LocalConversation[]> {
   try {
     const raw = await AsyncStorage.getItem(key(uid));
