@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.ai import _complete
 from app.api.conversations import _ensure_profile, _owned_conversation
 from app.core.config import get_settings
-from app.db.models import AgentExecution
+from app.db.models import AgentExecution, Message
 from app.db.session import get_db_session
 from app.security.auth import require_user
 
@@ -89,10 +89,26 @@ async def dispatch(payload: AgentDispatch, user: CurrentUser, db: Database) -> d
         ])
         execution.status = "succeeded"
         execution.result_json = {"content": content, "model": model_name, "usage": usage}
+        assistant_message = None
+        if payload.conversation_id is not None:
+            assistant_message = Message(
+                conversation_id=payload.conversation_id,
+                user_id=user["uid"],
+                role="assistant",
+                content=content,
+                model_provider=settings.ai_provider,
+                model_name=model_name,
+                token_usage=usage,
+            )
+            db.add(assistant_message)
         await db.commit()
         await db.refresh(execution)
+        if assistant_message is not None:
+            await db.refresh(assistant_message)
         return {"id": str(execution.id), "agent": payload.agent, "status": execution.status,
-                "content": content, "model": model_name, "usage": usage}
+                "content": content, "model": model_name, "usage": usage,
+                "message_id": str(assistant_message.id) if assistant_message else None,
+                "created_at": assistant_message.created_at if assistant_message else None}
     except HTTPException as exc:
         execution.status = "failed"
         execution.error_code = str((exc.detail or {}).get("code", "AI_EXECUTION_FAILED"))[:80] if isinstance(exc.detail, dict) else "AI_EXECUTION_FAILED"
