@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends
 from app.api.agents import router as agents_router
 from app.api.ai import router as ai_router
 from app.api.conversations import router as conversations_router
+from app.api.jp_alpha import router as jp_alpha_router
 from app.api.memory import router as memory_router
 from app.api.provider_keys import router as provider_keys_router
 from app.security.auth import require_user
@@ -13,6 +14,7 @@ router = APIRouter()
 router.include_router(conversations_router)
 router.include_router(ai_router)
 router.include_router(agents_router)
+router.include_router(jp_alpha_router)
 router.include_router(memory_router)
 router.include_router(provider_keys_router)
 
