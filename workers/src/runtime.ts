@@ -39,12 +39,14 @@ async function runIsolatedCode(env:Env,user:string,language:string,source:string
   const page=await browser.newPage();page.setDefaultTimeout(5000);await page.goto("about:blank",{waitUntil:"load",timeout:5000});
   if(python)await page.addScriptTag({url:"https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pyodide.js"});
   const execution=python?page.evaluate(async(code:string)=>{
-   const g=globalThis as any,py=await g.loadPyodide({indexURL:"https://cdn.jsdelivr.net/pyodide/v314.0.8/full/"}),stdout:string[]=[],stderr:string[]=[];
-   py.setStdout({batched:(s:string)=>stdout.push(s)});py.setStderr({batched:(s:string)=>stderr.push(s)});
+   const g=globalThis as any,py=await g.loadPyodide({indexURL:"https://cdn.jsdelivr.net/pyodide/v314.0.8/full/"}),stdout:string[]=[],stderr:string[]=[];let outSize=0,errSize=0;
+   const blockNetwork=()=>{for(const key of ["fetch","XMLHttpRequest","WebSocket","EventSource","Worker","SharedWorker"]){try{Object.defineProperty(g,key,{value:()=>{throw new Error("network and worker APIs are disabled in this sandbox")},configurable:false,writable:false})}catch{}}try{Object.defineProperty(g.navigator,"sendBeacon",{value:()=>false,configurable:false})}catch{}};
+   blockNetwork();py.setStdout({batched:(s:string)=>{if(outSize<10000){const part=String(s).slice(0,10000-outSize);stdout.push(part);outSize+=part.length}}});py.setStderr({batched:(s:string)=>{if(errSize<4000){const part=String(s).slice(0,4000-errSize);stderr.push(part);errSize+=part.length}}});
    const value=await py.runPythonAsync(code);let result="";try{result=value===undefined||value===null?"":String(value)}finally{value?.destroy?.()}
    return {stdout:stdout.join(""),stderr:stderr.join(""),result};
   },source):page.evaluate(async(code:string)=>{
-   const lines:string[]=[],safeConsole={log:(...args:any[])=>lines.push(args.map(v=>typeof v==="string"?v:JSON.stringify(v)).join(" ")),error:(...args:any[])=>lines.push("[error] "+args.map(v=>String(v)).join(" ")),warn:(...args:any[])=>lines.push("[warn] "+args.map(v=>String(v)).join(" "))};
+   const g=globalThis as any;for(const key of ["fetch","XMLHttpRequest","WebSocket","EventSource","Worker","SharedWorker"]){try{Object.defineProperty(g,key,{value:()=>{throw new Error("network and worker APIs are disabled in this sandbox")},configurable:false,writable:false})}catch{}}try{Object.defineProperty(g.navigator,"sendBeacon",{value:()=>false,configurable:false})}catch{}
+   const lines:string[]=[];let outSize=0;const emit=(s:string)=>{if(outSize<10000){const part=String(s).slice(0,10000-outSize);lines.push(part);outSize+=part.length}};const safeConsole={log:(...args:any[])=>emit(args.map(v=>typeof v==="string"?v:JSON.stringify(v)).join(" ")),error:(...args:any[])=>emit("[error] "+args.map(v=>String(v)).join(" ")),warn:(...args:any[])=>emit("[warn] "+args.map(v=>String(v)).join(" "))};
    const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor,fn=new AsyncFunction("console",'"use strict";\n'+code);
    const value=await fn(safeConsole);let result="";try{result=value===undefined?"":typeof value==="string"?value:JSON.stringify(value)}catch{result=String(value)}
    return {stdout:lines.join("\n"),stderr:"",result};
