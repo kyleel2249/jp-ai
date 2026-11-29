@@ -248,8 +248,9 @@ export default function App() {
           throw new Error("Your message is saved on this device, but could not reach the AI service.");
         }
         const token = await user.getIdToken();
-        const answer = selectedAgent === "general"
-          ? await generateAssistantResponse(token, latest.remoteId, content, messageId)
+        const attachmentIds = pendingAttachments.map(file => file.id);
+        const answer = selectedAgent === "general" || attachmentIds.length > 0
+          ? await generateAssistantResponse(token, latest.remoteId, content, messageId, attachmentIds)
           : await dispatchAgent(token, selectedAgent, content, latest.remoteId, jpAlphaMode);
         const remoteMessageId = "message_id" in answer ? answer.message_id : answer.id;
         const answerTime = answer.created_at || new Date().toISOString();
