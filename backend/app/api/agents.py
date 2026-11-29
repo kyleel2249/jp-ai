@@ -368,7 +368,9 @@ async def dispatch(payload: AgentDispatch, user: CurrentUser, db: Database) -> d
     if not _window.allow(user["uid"], settings.ai_requests_per_minute):
         raise HTTPException(status_code=429, detail="AI request limit reached",
                             headers={"Retry-After": "60"})
-    if payload.agent not in AGENTS:\n        raise HTTPException(status_code=422, detail="Unknown specialist agent")\n    agent = AGENTS[payload.agent]
+    if payload.agent not in AGENTS:
+        raise HTTPException(status_code=422, detail="Unknown specialist agent")
+    agent = AGENTS[payload.agent]
     await _ensure_profile(db, user)
     if payload.conversation_id is not None:
         await _owned_conversation(db, payload.conversation_id, user["uid"])
@@ -421,7 +423,8 @@ async def dispatch(payload: AgentDispatch, user: CurrentUser, db: Database) -> d
         execution.finished_at = datetime.now(UTC)
         execution.error_code = "AI_EXECUTION_FAILED"
         await db.commit()
-        raise HTTPException(status_code=502, detail="Agent execution failed") from None\n\n
+        raise HTTPException(status_code=502, detail="Agent execution failed") from None
+
 TEAMS = {
     "software_delivery": {
         "name": "Software Delivery Team",
