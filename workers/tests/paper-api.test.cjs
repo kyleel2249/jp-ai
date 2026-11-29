@@ -80,6 +80,8 @@ test("authenticated owner-scoped paper bot lifecycle persists state and trade le
  r=await call(db,owner,"/bots/"+created.id,"DELETE");assert.equal(r.status,204);assert.equal(db.bots.length,0);
 });
 test("configuration and malformed candle requests fail closed",async()=>{
+ const invalidInterval=await call(new FakeD1(),"u","/bots","POST",{name:"bad",symbol:"BTCUSDT",asset_class:"perpetual",interval:"constructor"});
+ assert.equal(invalidInterval.status,422);
  const db=new FakeD1();
  let r=await call(db,"u","/bots","POST",{name:"bad",symbol:"BTCUSDT",asset_class:"perpetual",config:{risk_per_trade_pct:50}});
  assert.equal(r.status,422);

@@ -28,7 +28,7 @@ const LIMITS:Record<string,[number,number]>={starting_balance:[100,1e8],risk_per
 const WHOLE=new Set(["max_trades_per_day","max_consecutive_losses","cooldown_bars","max_hold_bars","min_votes"]);
 const STRATEGIES=["momentum_pullback","vwap_reversion","range_breakout","pro_trader_confluence","pro_scalper_confluence"];
 export function validateConfig(input:Partial<BotConfig>={}):BotConfig {
- const unknown=Object.keys(input).filter(k=>!(k in DEFAULT_CONFIG));
+ const unknown=Object.keys(input).filter(k=>!Object.prototype.hasOwnProperty.call(DEFAULT_CONFIG,k));
  if(unknown.length) throw new Error("Unknown setting: "+unknown.sort().join(", "));
  const c={...DEFAULT_CONFIG,...input};
  for(const [k,[lo,hi]] of Object.entries(LIMITS)){

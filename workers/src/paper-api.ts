@@ -4,6 +4,7 @@ type Env={DB:D1Database;PAPER_TRADING_ENABLED?:string};
 class InputError extends Error {}
 type User={sub:string;email?:string};
 const INTERVALS:Record<string,number>={"1m":60,"3m":180,"5m":300,"15m":900};
+const isInterval=(value:unknown):value is keyof typeof INTERVALS=>typeof value==="string"&&Object.prototype.hasOwnProperty.call(INTERVALS,value);
 const ASSETS=["forex","crypto","stock","index","perpetual"];
 const STRATEGIES=["momentum_pullback","vwap_reversion","range_breakout","pro_trader_confluence","pro_scalper_confluence"];
 const json=(data:unknown,status=200,headers:Headers)=>new Response(JSON.stringify(data),{status,headers});
@@ -66,11 +67,11 @@ export async function handlePaperApi(request:Request,env:Env,user:User,headers:H
   if(path==="/indicators/analyze"&&method==="POST"){
    const body=await bodyJson(request);let inst:any;
    try{inst=makeInstrument(body.symbol,body.asset_class as AssetClass,body.cost_overrides??{});}catch(e){throw new InputError(e instanceof Error?e.message:"Invalid market settings");}
-   const interval=body.interval??"1m",risk=body.risk_pct??.5;if(!INTERVALS[interval]||typeof risk!=="number"||risk<=0||risk>2)throw new InputError("Invalid interval or risk percentage");
+   const interval=body.interval??"1m",risk=body.risk_pct??.5;if(!isInterval(interval)||typeof risk!=="number"||risk<=0||risk>2)throw new InputError("Invalid interval or risk percentage");
    let candles:Candle[],source:string;const timeframeData:Record<string,Candle[]>={};
    if(body.candles!==undefined){candles=parseBatch({candles:body.candles});if(candles.length<60)throw new InputError("At least 60 closed candles are required");source="supplied";}
    else{const timeframes=[...new Set([interval,"5m","15m"])];const results=await Promise.all(timeframes.map(tf=>fetchMarketCandles(inst,tf,300)));timeframes.forEach((tf,i)=>timeframeData[tf]=results[i]);candles=timeframeData[interval];source="binance";}
-   if(body.timeframes&&object(body.timeframes))for(const [tf,raw] of Object.entries(body.timeframes)){if(!INTERVALS[tf])throw new InputError("Unsupported timeframe: "+tf);timeframeData[tf]=parseBatch({candles:raw}).slice(-300);}
+   if(body.timeframes&&object(body.timeframes))for(const [tf,raw] of Object.entries(body.timeframes)){if(!isInterval(tf))throw new InputError("Unsupported timeframe: "+tf);timeframeData[tf]=parseBatch({candles:raw}).slice(-300);}
    if(!timeframeData[interval])timeframeData[interval]=candles;
    const result=analyzeIndicators(candles,risk),confirmations:any={};
    for(const [tf,data] of Object.entries(timeframeData)){if(data.length<60)continue;const report=analyzeIndicators(data,risk);confirmations[tf]={trend:report.trend,pro_trader_signal:report.pro_trader.signal,pro_scalper_signal:report.pro_scalper.signal,pro_trader_score:report.pro_trader.score,pro_scalper_score:report.pro_scalper.score};}
@@ -84,7 +85,7 @@ export async function handlePaperApi(request:Request,env:Env,user:User,headers:H
   }
   if(path==="/bots"&&method==="POST"){
    const body=await bodyJson(request);
-   if(!object(body)||typeof body.name!=="string"||!body.name.trim()||body.name.length>80||typeof body.symbol!=="string"||!ASSETS.includes(body.asset_class)||!INTERVALS[body.interval??"1m"]||body.feed&&body.feed!=="push")return response(422,{detail:"Invalid bot configuration; only on-demand push candles are supported"},headers);
+   if(!object(body)||typeof body.name!=="string"||!body.name.trim()||body.name.length>80||typeof body.symbol!=="string"||!ASSETS.includes(body.asset_class)||!isInterval(body.interval??"1m")||body.feed&&body.feed!=="push")return response(422,{detail:"Invalid bot configuration; only on-demand push candles are supported"},headers);
    let cfg:BotConfig,inst;try{cfg=validateConfig(body.config??{});inst=makeInstrument(body.symbol,body.asset_class as AssetClass,body.cost_overrides??{});}catch(e){throw new InputError(e instanceof Error?e.message:"Invalid bot configuration");}const id=crypto.randomUUID(),key=request.headers.get("Idempotency-Key");
    if(key&&(!/^[A-Za-z0-9._:-]{8,128}$/.test(key)))return response(422,{detail:"Invalid Idempotency-Key"},headers);
    const requestHash=await digest(body);
