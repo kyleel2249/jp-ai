@@ -40,7 +40,7 @@ function Action({ icon, title, subtitle, onPress, tint = palette.purple }: {
 export default function HomeDashboard(p: Props) {
   const nav = [
     ["⌂", "Home", () => {}], ["◉", "Chat", p.onChat], ["✣", "Agents", p.onAgents],
-    ["◈", "JP-Alpha", p.onAgents], ["⌕", "Research", p.onResearch], ["⇄", "Workflows", p.onWorkflows],
+    ["◈", "JP-Alpha", p.onChat], ["⌕", "Research", p.onResearch], ["⇄", "Workflows", p.onWorkflows],
     ["⚒", "Tools", p.onTools], ["▤", "Files", p.onFiles], ["↗", "Trading", p.onTrading],
     ["▥", "Analytics", p.onAnalytics], ["⚙", "Settings", p.onSettings],
   ] as const;
@@ -74,7 +74,7 @@ export default function HomeDashboard(p: Props) {
       <View style={s.quickGrid}>
         <Action icon="◉" title="Chat" subtitle="Ask anything" onPress={p.onChat}/>
         <Action icon="✣" title="Agents" subtitle="Automate tasks" onPress={p.onAgents} tint={palette.cyan}/>
-        <Action icon="▥" title="JP-Alpha" subtitle="Trading intelligence" onPress={p.onTrading} tint="#32D6A0"/>
+        <Action icon="▥" title="JP-Alpha" subtitle="Unified intelligence" onPress={p.onChat} tint="#32D6A0"/>
         <Action icon="⎇" title="Workflows" subtitle="Plan & execute" onPress={p.onWorkflows} tint="#FFAA45"/>
         <Action icon="⚒" title="Tools" subtitle="Extend your power" onPress={p.onTools} tint="#36D8E8"/>
         <Action icon="➤" title="Research" subtitle="Explore & learn" onPress={p.onResearch}/>
