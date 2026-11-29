@@ -158,7 +158,7 @@ export async function deleteMemory(token: string, id: string): Promise<void> {
 }
 
 
-export type ProviderId = "openai" | "xai" | "gemini" | "groq" | "deepseek" | "mistral" | "openrouter";
+export type ProviderId = "anthropic" | "openai" | "xai" | "gemini" | "groq" | "deepseek" | "mistral" | "openrouter";
 export type ProviderPreset = { id: ProviderId; name: string; base_url: string; model: string };
 export type ProviderCredential = {
   id: string; provider: ProviderId; provider_name: string; label: string; model: string;
