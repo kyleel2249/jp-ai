@@ -30,6 +30,15 @@ test("Firebase ID tokens are verified and invalid or expired tokens fail closed"
   assert.equal(r.status,401);
   r=await worker.fetch(new Request("https://worker.test/api/v1/trading/options",{headers:{Authorization:"Bearer "+await token({exp:Math.floor(Date.now()/1000)-1})}}),env);
   assert.equal(r.status,401);
+  for (const invalid of [
+    {aud:"another-project"},
+    {iss:"https://securetoken.google.com/another-project"},
+    {iat:Math.floor(Date.now()/1000)+600},
+    {sub:""}
+  ]) {
+    r=await worker.fetch(new Request("https://worker.test/api/v1/trading/options",{headers:{Authorization:"Bearer "+await token(invalid)}}),env);
+    assert.equal(r.status,401);
+  }
  }finally{global.fetch=oldFetch;}
 });
 test("health remains public while readiness requires provisioned migrations",async()=>{
@@ -38,4 +47,15 @@ test("health remains public while readiness requires provisioned migrations",asy
  const db={prepare(sql){return {all:async()=>({results:[]})};}};
  const ready=await worker.fetch(new Request("https://worker.test/ready"),{DB:db});
  assert.equal(ready.status,503);assert.equal((await ready.json()).migrations,"pending");
+});
+
+test("CORS never reflects an unapproved origin and oversized bodies are rejected",async()=>{
+ const env={FIREBASE_PROJECT_ID:project,DB:{prepare:()=>({bind:()=>({first:async()=>({hits:1})})})},ALLOWED_ORIGINS:"https://app.example.test"};
+ let r=await worker.fetch(new Request("https://worker.test/api/v1/trading/events",{method:"OPTIONS",headers:{Origin:"https://evil.example.test"}}),env);
+ assert.equal(r.status,204);assert.equal(r.headers.get("access-control-allow-origin"),null);
+ r=await worker.fetch(new Request("https://worker.test/api/v1/trading/events",{method:"OPTIONS",headers:{Origin:"https://app.example.test"}}),env);
+ assert.equal(r.headers.get("access-control-allow-origin"),"https://app.example.test");
+ const huge="x".repeat(65*1024);
+ r=await worker.fetch(new Request("https://worker.test/api/v1/trading/events",{method:"POST",headers:{Authorization:"Bearer malformed","Content-Type":"application/json"},body:huge}),env);
+ assert.equal(r.status,401);
 });
