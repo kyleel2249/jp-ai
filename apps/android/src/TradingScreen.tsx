@@ -180,6 +180,7 @@ export default function TradingScreen({ visible, getToken, onClose }: Props) {
                 <Text style={s.value}>Signal: {orderFlow.signal.side.toUpperCase()} · confidence {orderFlow.signal.confidence}/100 · {orderFlow.signal.qualified?"qualified":"not qualified"}</Text>
                 <Text style={s.muted}>Estimated $10,000 round-trip spread + visible-depth impact: {orderFlow.market_impact?.estimated_round_trip_cost_bps===null||orderFlow.market_impact?.estimated_round_trip_cost_bps===undefined?"insufficient displayed depth":orderFlow.market_impact.estimated_round_trip_cost_bps.toFixed(2)+" bps"}</Text>
                 <Text style={s.muted}>Buy depth filled: {orderFlow.market_impact?.buy.fully_filled?"yes":"no"} · sell depth filled: {orderFlow.market_impact?.sell.fully_filled?"yes":"no"}</Text>
+                <Text style={s.muted}>Impact scenarios: {orderFlow.market_impact?.scenarios.map(x=>x.notional_usdt+" USDT: "+(x.estimated_round_trip_cost_bps===null?"insufficient depth":x.estimated_round_trip_cost_bps.toFixed(2)+" bps")).join(" · ")}</Text>
                 <Text style={s.muted}>Advisory only. Paper/live order execution is not enabled by this analysis.</Text>
               </>}
             </View>
