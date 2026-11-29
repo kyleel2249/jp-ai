@@ -4,12 +4,13 @@ import {
   SafeAreaView, ScrollView, Share, StatusBar, StyleSheet, AppState, Text, TextInput, View, Modal,
 } from "react-native";
 import { onAuthStateChanged, signIn, signUp, resetPassword, logOut, firebaseConfigured, sessionIsSaved, type SessionUser } from "./src/auth";
-import { apiConfigured, listRemoteConversations, getRemoteConversation, createRemoteConversation, appendRemoteMessage, deleteRemoteConversation, renameRemoteConversation, generateAssistantResponse, dispatchAgent, listMemories, createMemory, updateMemory, deleteMemory, listProviderPresets, listProviderCredentials, addProviderCredential, updateProviderCredential, deleteProviderCredential, uploadRuntimeFile, type SpecialistAgent, type MemoryKind, type UserMemory, type ProviderId, type ProviderPreset, type ProviderCredential, type JPAlphaMode } from "./src/api";
+import { apiConfigured, listRemoteConversations, getRemoteConversation, createRemoteConversation, appendRemoteMessage, deleteRemoteConversation, renameRemoteConversation, generateAssistantResponse, dispatchAgent, listMemories, createMemory, updateMemory, deleteMemory, listProviderPresets, listProviderCredentials, addProviderCredential, updateProviderCredential, deleteProviderCredential, uploadRuntimeFile, listRuntimeFiles, deleteRuntimeFile, exportRuntimeFile, runtimeFileDownloadUrl, type RuntimeFile, type SpecialistAgent, type MemoryKind, type UserMemory, type ProviderId, type ProviderPreset, type ProviderCredential, type JPAlphaMode } from "./src/api";
 import { createSyncEngine, pendingCount, type SyncApi } from "./src/sync";
 import TradingScreen from "./src/TradingScreen";
 import MediaStudio from "./MediaStudio";
 import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system/legacy";
+import * as Sharing from "expo-sharing";
 import { loadConversations, saveConversations, type LocalConversation, type LocalMessage } from "./src/storage";
 
 const buildId = process.env.EXPO_PUBLIC_BUILD_ID || "local";
@@ -60,6 +61,11 @@ export default function App() {
   const [draft, setDraft] = useState("");
   const [attachedFiles, setAttachedFiles] = useState<{id:string;filename:string}[]>([]);
   const [uploadingFiles, setUploadingFiles] = useState(false);
+  const [fileLibraryOpen, setFileLibraryOpen] = useState(false);
+  const [runtimeFiles, setRuntimeFiles] = useState<RuntimeFile[]>([]);
+  const [fileLibraryLoading, setFileLibraryLoading] = useState(false);
+  const [fileLibraryTotals, setFileLibraryTotals] = useState({ files: 0, bytes: 0 });
+  const [fileLibraryError, setFileLibraryError] = useState("");
   const [renameId, setRenameId] = useState<string | null>(null);
   const [renameTitle, setRenameTitle] = useState("");
   const [screen, setScreen] = useState<Screen>("auth");
@@ -376,6 +382,55 @@ export default function App() {
       .catch(() => Alert.alert("Could not share", "This conversation could not be shared."));
   };
 
+  const refreshFileLibrary = async () => {
+    if (!user || !apiConfigured) return;
+    setFileLibraryLoading(true); setFileLibraryError("");
+    try {
+      const result = await listRuntimeFiles(await user.getIdToken());
+      setRuntimeFiles(result.items); setFileLibraryTotals({ files: result.total_files, bytes: result.total_bytes });
+    } catch { setFileLibraryError("Could not load your private file library. Check the backend and storage connection."); }
+    finally { setFileLibraryLoading(false); }
+  };
+
+  const openFileLibrary = () => { setFileLibraryOpen(true); void refreshFileLibrary(); };
+
+  const downloadLibraryFile = async (item: RuntimeFile) => {
+    if (!user) return;
+    try {
+      const token = await user.getIdToken();
+      const base = FileSystem.cacheDirectory || FileSystem.documentDirectory;
+      if (!base) throw new Error("No writable download directory");
+      const safeName = item.filename.replace(/[^a-zA-Z0-9._-]/g, "_");
+      const result = await FileSystem.downloadAsync(runtimeFileDownloadUrl(item.id), base + item.id + "-" + safeName, { headers: { Authorization: "Bearer " + token } });
+      if (result.status < 200 || result.status >= 300) throw new Error("Download failed");
+      if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(result.uri, { mimeType: item.mime_type, dialogTitle: "Save or share " + item.filename });
+      else Alert.alert("Downloaded", "File saved to the app cache: " + result.uri);
+    } catch { Alert.alert("Download failed", "The file could not be downloaded. Check your connection and try again."); }
+  };
+
+  const removeLibraryFile = (item: RuntimeFile) => {
+    Alert.alert("Delete file permanently?", item.filename + " will be removed from your private R2 storage and its search index.", [
+      { text: "Cancel", style: "cancel" },
+      { text: "Delete", style: "destructive", onPress: () => void (async () => {
+        if (!user) return;
+        setFileLibraryLoading(true);
+        try { await deleteRuntimeFile(await user.getIdToken(), item.id); await refreshFileLibrary(); }
+        catch { setFileLibraryError("Deletion failed. The file has not been confirmed as deleted."); setFileLibraryLoading(false); }
+      })() },
+    ]);
+  };
+
+  const exportConversationFile = async (item: LocalConversation) => {
+    if (!user || !apiConfigured) { shareConversation(item); return; }
+    try {
+      const content = "# " + item.title + "\n\n" + item.messages.map(m => "## " + (m.role === "user" ? "You" : m.role) + "\n\n" + m.content + "\n\n---\n").join("\n");
+      const slug = item.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48) || "conversation";
+      const saved = await exportRuntimeFile(await user.getIdToken(), { filename: slug + ".md", mime_type: "text/markdown", content });
+      await downloadLibraryFile(saved);
+      Alert.alert("Export created", "A Markdown copy was saved to your private Jopearl file library.");
+    } catch { Alert.alert("Export unavailable", "Could not create the export in your private file library."); }
+  };
+
   const syncLabel = !apiConfigured ? "Saved on this device · cloud sync not configured"
     : syncState === "syncing" ? "Syncing…"
     : waiting > 0 ? `${waiting} change${waiting === 1 ? "" : "s"} waiting to sync · tap to retry`
@@ -439,6 +494,7 @@ export default function App() {
           {!sessionIsSaved() && <View style={styles.notice}><Text style={styles.noticeTitle}>Sign-in not saved on this device</Text><Text style={styles.noticeText}>You can keep working, but you will need to sign in again after closing the app.</Text></View>}
           <Pressable accessibilityRole="button" style={styles.memoryShortcut} onPress={() => setTradingOpen(true)}><Text style={styles.memoryShortcutIcon}>↗</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>Auto trading bot</Text><Text style={styles.memoryShortcutSub}>Paper scalping for forex, crypto, stocks, indices and perpetuals</Text></View><Text style={styles.arrow}>›</Text></Pressable>
           {apiConfigured && <>
+            <Pressable style={styles.memoryShortcut} onPress={openFileLibrary}><Text style={styles.memoryShortcutIcon}>⇩</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>File library</Text><Text style={styles.memoryShortcutSub}>Export, download, review and delete your private files</Text></View><Text style={styles.arrow}>›</Text></Pressable>
             <Pressable style={styles.memoryShortcut} onPress={() => void openProviders()}><Text style={styles.memoryShortcutIcon}>⌘</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>AI provider connections</Text><Text style={styles.memoryShortcutSub}>Add multiple OpenAI, Grok, Gemini and other API keys</Text></View><Text style={styles.arrow}>›</Text></Pressable>
             <Pressable style={styles.memoryShortcut} onPress={() => void openMemory()}><Text style={styles.memoryShortcutIcon}>✧</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>Personal memory</Text><Text style={styles.memoryShortcutSub}>Review and manage what Jopearl AI remembers</Text></View><Text style={styles.arrow}>›</Text></Pressable>
           </>}
@@ -452,6 +508,7 @@ export default function App() {
             visible.length === 0 ? <Text style={styles.muted}>No conversations match your search.</Text> :
             visible.map(c => <Pressable key={c.id} onPress={() => openConversation(c.id)} onLongPress={() => { setRenameId(c.id); setRenameTitle(c.title); }} style={styles.conversation}><View style={styles.conversationIcon}><Text style={styles.conversationGlyph}>◈</Text></View><View style={styles.flex}><Text style={styles.conversationTitle} numberOfLines={1}>{c.title}</Text><Text style={styles.conversationMeta}>{c.messages.length} messages · {new Date(c.updatedAt).toLocaleDateString()}</Text></View><Pressable onPress={() => Alert.alert("Conversation actions", c.title, [
               { text: "Share", onPress: () => shareConversation(c) },
+              { text: "Export Markdown", onPress: () => void exportConversationFile(c) },
               { text: "Rename", onPress: () => { setRenameId(c.id); setRenameTitle(c.title); } },
               { text: "Delete", style: "destructive", onPress: () => removeConversation(c.id) },
             ], { cancelable: true })} hitSlop={12} accessibilityRole="button" accessibilityLabel={`Actions for ${c.title}`}><Text style={styles.delete}>⋯</Text></Pressable></Pressable>)
@@ -460,7 +517,7 @@ export default function App() {
         </ScrollView>
       ) : (
         <KeyboardAvoidingView style={styles.flex} behavior="padding">
-          <View style={styles.chatHead}><Pressable onPress={() => setScreen("home")}><Text style={styles.back}>‹  Chats</Text></Pressable><Text style={styles.chatTitle} numberOfLines={1}>{active?.title ?? "Conversation"}</Text>{!!storageError && <Text style={styles.error}>{storageError}</Text>}{!!active?.remoteGone && <Text style={styles.syncText}>Removed from the server. This copy stays on this device.</Text>}</View>
+          <View style={styles.chatHead}><Pressable onPress={() => setScreen("home")}><Text style={styles.back}>‹  Chats</Text></Pressable><Text style={styles.chatTitle} numberOfLines={1}>{active?.title ?? "Conversation"}</Text><Pressable disabled={!active} onPress={() => active && void exportConversationFile(active)}><Text style={styles.syncText}>EXPORT CONVERSATION ↓</Text></Pressable>{!!storageError && <Text style={styles.error}>{storageError}</Text>}{!!active?.remoteGone && <Text style={styles.syncText}>Removed from the server. This copy stays on this device.</Text>}</View>
           <ScrollView ref={scrollRef} contentContainerStyle={styles.messages} onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}>
             {!active?.messages.length ? <View style={styles.empty}><Text style={styles.emptyIcon}>✧</Text><Text style={styles.emptyTitle}>Start with a thought</Text><Text style={styles.muted}>Your conversation will be saved as you go.</Text></View> :
               active.messages.map(m => <View key={m.id} style={[styles.message, m.role !== "user" && styles.reply]}><Text style={styles.messageRole}>{m.role === "user" ? "YOU" : m.role.toUpperCase()}</Text><Text selectable style={styles.messageText}>{m.content}</Text>{apiConfigured && (m.pending || m.rejected) && <Text style={styles.messageStatus}>{m.rejected ? "Not accepted by server · saved here" : "Waiting to sync"}</Text>}</View>)}
@@ -562,6 +619,28 @@ export default function App() {
         </View>
       </Modal>
       <Modal visible={mediaOpen} animationType="slide" onRequestClose={() => setMediaOpen(false)}><MediaStudio getToken={() => user!.getIdToken()} onClose={() => setMediaOpen(false)} /></Modal>
+      <Modal visible={fileLibraryOpen} transparent animationType="slide" onRequestClose={() => setFileLibraryOpen(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalCard, styles.memoryModal]}>
+            <View style={styles.memoryHeader}><Text style={styles.modalTitle}>Private file library</Text><Pressable onPress={() => setFileLibraryOpen(false)}><Text style={styles.memoryClose}>CLOSE</Text></Pressable></View>
+            <Text style={styles.noticeText}>{fileLibraryTotals.files} files · {(fileLibraryTotals.bytes / 1048576).toFixed(2)} MB stored. Downloads are authenticated and files are private to your account.</Text>
+            {fileLibraryLoading && <ActivityIndicator color="#9B8CFF" />}
+            {!!fileLibraryError && <Text style={styles.error}>{fileLibraryError}</Text>}
+            <ScrollView style={{ maxHeight: 420 }} keyboardShouldPersistTaps="handled">
+              {runtimeFiles.map(item => <View key={item.id} style={styles.conversation}>
+                <View style={styles.flex}><Text style={styles.conversationTitle} numberOfLines={2}>{item.filename}</Text><Text style={styles.conversationMeta}>{(item.size_bytes / 1024).toFixed(1)} KB · {item.status} · {item.mime_type}</Text></View>
+                <Pressable onPress={() => void downloadLibraryFile(item)} hitSlop={8}><Text style={styles.memoryClose}>↓</Text></Pressable>
+                <Pressable onPress={() => removeLibraryFile(item)} hitSlop={8}><Text style={styles.delete}>×</Text></Pressable>
+              </View>)}
+              {!fileLibraryLoading && runtimeFiles.length === 0 && <Text style={styles.muted}>No files yet. Attach a document in chat or export a conversation.</Text>}
+            </ScrollView>
+            <View style={styles.modalActions}>
+              <Pressable onPress={() => void refreshFileLibrary()} style={styles.modalCancel}><Text style={styles.modalCancelText}>Refresh</Text></Pressable>
+              <Pressable onPress={() => setFileLibraryOpen(false)} style={styles.modalSave}><Text style={styles.primaryText}>Done</Text></Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
       <Modal visible={Boolean(renameId)} transparent animationType="fade" onRequestClose={() => setRenameId(null)}>
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
