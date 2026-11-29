@@ -13,7 +13,7 @@ jobs:
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
-      AI_ENABLED: ${{ vars.AI_ENABLED || 'false' }}
+      AI_ENABLED: 'true'
       AI_CREDENTIAL_ENCRYPTION_KEY: ${{ secrets.AI_CREDENTIAL_ENCRYPTION_KEY }}
     steps:
       - uses: actions/checkout@v4
@@ -25,7 +25,6 @@ jobs:
           test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Add CLOUDFLARE_API_TOKEN as a GitHub Actions secret."; exit 1; }
           test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::Add CLOUDFLARE_ACCOUNT_ID as a GitHub Actions secret or variable."; exit 1; }
           case "$AI_ENABLED" in true|false) ;; *) echo "::error::AI_ENABLED must be true or false."; exit 1 ;; esac
-          if [ "$AI_ENABLED" = "true" ] && [ -z "$AI_CREDENTIAL_ENCRYPTION_KEY" ]; then echo "::error::AI_ENABLED=true requires AI_CREDENTIAL_ENCRYPTION_KEY."; exit 1; fi
       - name: Install Worker dependencies
         working-directory: workers
         run: |

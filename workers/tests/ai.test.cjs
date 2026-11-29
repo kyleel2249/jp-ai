@@ -59,3 +59,5 @@ test("provider credential creation encrypts key material before D1 write",async(
  assert.ok(!JSON.stringify(data).includes("sk-test-key-123"));
  assert.ok(database.calls.some(x=>x.batch===2));
 });
+
+test("Cloudflare Workers AI activates JP-Alpha without an external provider key",async()=>{const response=await handleJpAlphaApi(new Request("https://worker.test/api/v1/jp-alpha/status"),{DB:db(),AI_ENABLED:"true",AI:{run:async()=>({response:"ok"})}},user,headers);const data=await response.json();assert.equal(data.enabled,true);assert.equal(data.engines[0].provider,"cloudflare");assert.equal(data.engines[0].model,"@hf/nousresearch/hermes-2-pro-mistral-7b");});

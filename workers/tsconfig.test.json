@@ -5,9 +5,19 @@
     "moduleResolution": "Node",
     "strict": true,
     "skipLibCheck": true,
-    "types": ["./worker-configuration.d.ts"],
+    "types": [
+      "./worker-configuration.d.ts"
+    ],
     "outDir": ".test-dist",
     "rootDir": "src"
   },
-  "include": ["src/engine.ts", "src/paper-api.ts", "src/index.ts", "src/orderbook.ts", "src/conversation-api.ts", "src/ai.ts"]
+  "include": [
+    "src/engine.ts",
+    "src/paper-api.ts",
+    "src/index.ts",
+    "src/orderbook.ts",
+    "src/conversation-api.ts",
+    "src/ai.ts",
+    "src/runtime.ts"
+  ]
 }

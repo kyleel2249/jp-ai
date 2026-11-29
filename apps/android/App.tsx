@@ -4,10 +4,12 @@ import {
   SafeAreaView, ScrollView, Share, StatusBar, StyleSheet, AppState, Text, TextInput, View, Modal,
 } from "react-native";
 import { onAuthStateChanged, signIn, signUp, resetPassword, logOut, firebaseConfigured, sessionIsSaved, type SessionUser } from "./src/auth";
-import { apiConfigured, listRemoteConversations, getRemoteConversation, createRemoteConversation, appendRemoteMessage, deleteRemoteConversation, renameRemoteConversation, generateAssistantResponse, dispatchAgent, listMemories, createMemory, updateMemory, deleteMemory, listProviderPresets, listProviderCredentials, addProviderCredential, updateProviderCredential, deleteProviderCredential, type SpecialistAgent, type MemoryKind, type UserMemory, type ProviderId, type ProviderPreset, type ProviderCredential, type JPAlphaMode } from "./src/api";
+import { apiConfigured, listRemoteConversations, getRemoteConversation, createRemoteConversation, appendRemoteMessage, deleteRemoteConversation, renameRemoteConversation, generateAssistantResponse, dispatchAgent, listMemories, createMemory, updateMemory, deleteMemory, listProviderPresets, listProviderCredentials, addProviderCredential, updateProviderCredential, deleteProviderCredential, uploadRuntimeFile, type SpecialistAgent, type MemoryKind, type UserMemory, type ProviderId, type ProviderPreset, type ProviderCredential, type JPAlphaMode } from "./src/api";
 import { createSyncEngine, pendingCount, type SyncApi } from "./src/sync";
 import TradingScreen from "./src/TradingScreen";
 import MediaStudio from "./MediaStudio";
+import * as DocumentPicker from "expo-document-picker";
+import * as FileSystem from "expo-file-system/legacy";
 import { loadConversations, saveConversations, type LocalConversation, type LocalMessage } from "./src/storage";
 
 const buildId = process.env.EXPO_PUBLIC_BUILD_ID || "local";
@@ -56,6 +58,8 @@ export default function App() {
   const [conversations, setConversations] = useState<LocalConversation[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  const [attachedFiles, setAttachedFiles] = useState<{id:string;filename:string}[]>([]);
+  const [uploadingFiles, setUploadingFiles] = useState(false);
   const [renameId, setRenameId] = useState<string | null>(null);
   const [renameTitle, setRenameTitle] = useState("");
   const [screen, setScreen] = useState<Screen>("auth");
@@ -152,13 +156,39 @@ export default function App() {
     void runSync(item.id);
   };
 
+  const pickAndUploadFiles = async () => {
+    if (!user || !apiConfigured || uploadingFiles) return;
+    setUploadingFiles(true);
+    try {
+      const picked = await DocumentPicker.getDocumentAsync({ multiple: true, copyToCacheDirectory: true });
+      if (picked.canceled) return;
+      const token = await user.getIdToken();
+      const uploaded: {id:string;filename:string}[] = [];
+      for (const file of picked.assets) {
+        if (file.size && file.size > 6 * 1024 * 1024) {
+          Alert.alert("File too large", file.name + " exceeds the current 6 MB upload transport limit.");
+          continue;
+        }
+        const data = await FileSystem.readAsStringAsync(file.uri, { encoding: FileSystem.EncodingType.Base64 });
+        const saved = await uploadRuntimeFile(token, { filename: file.name, mime_type: file.mimeType || "application/octet-stream", data_base64: data });
+        uploaded.push({ id: saved.id, filename: saved.filename });
+      }
+      if (uploaded.length) setAttachedFiles(current => [...current, ...uploaded]);
+    } catch {
+      Alert.alert("Attachment unavailable", "The file could not be uploaded. Check your connection, R2 bucket and file size.");
+    } finally { setUploadingFiles(false); }
+  };
+
   const sendMessage = () => {
-    const content = draft.trim();
-    if (!content || !active || !user || generating) return;
+    const textContent = draft.trim();
+    const pendingAttachments = attachedFiles;
+    const content = [textContent, pendingAttachments.length ? "Attached files uploaded to your private Jopearl library: " + pendingAttachments.map(x => x.filename).join(", ") + ". Please inspect relevant files using file search." : ""].filter(Boolean).join("\n\n");
+    if ((!textContent && !pendingAttachments.length) || !active || !user || generating) return;
     const conversationId = active.id;
     const messageId = newId();
     const message: LocalMessage = { id: messageId, role: "user", content, createdAt: new Date().toISOString(), pending: true };
     setDraft("");
+    setAttachedFiles([]);
     update(prev => prev.map(c => {
       if (c.id !== conversationId) return c;
       const first = !c.messages.length;
@@ -461,7 +491,7 @@ export default function App() {
                 : jpAlphaMode === "consensus" ? "Multi-engine panel · research, analysis, security and QA"
                   : "Adaptive routing · specialist selection · architecture and QA review"}
           </Text>}
-          <View style={styles.composer}><TextInput value={draft} onChangeText={setDraft} placeholder={aiInferenceEnabled ? "Message JP-Alpha…" : "Write a message…"} placeholderTextColor="#777D9A" style={styles.composerInput} multiline maxLength={100000} /><Pressable accessibilityRole="button" accessibilityLabel="Send message" onPress={sendMessage} disabled={!draft.trim() || generating} style={[styles.send, (!draft.trim() || generating) && styles.disabled]}><Text style={styles.sendText}>{generating ? "…" : "↑"}</Text></Pressable></View>
+          <View style={styles.composer}>{attachedFiles.length>0&&<Text style={styles.attachmentLabel}>Attached: {attachedFiles.map(x=>x.filename).join(", ")}</Text>}<Pressable accessibilityRole="button" accessibilityLabel="Attach files" onPress={pickAndUploadFiles} disabled={uploadingFiles||generating} style={styles.send}><Text style={styles.sendText}>{uploadingFiles?"…":"＋"}</Text></Pressable><TextInput value={draft} onChangeText={setDraft} placeholder={aiInferenceEnabled ? "Message JP-Alpha…" : "Write a message…"} placeholderTextColor="#777D9A" style={styles.composerInput} multiline maxLength={100000} /><Pressable accessibilityRole="button" accessibilityLabel="Send message" onPress={sendMessage} disabled={(!draft.trim()&&!attachedFiles.length)||generating} style={[styles.send, ((!draft.trim()&&!attachedFiles.length)||generating) && styles.disabled]}><Text style={styles.sendText}>{generating ? "…" : "↑"}</Text></Pressable></View>
         </KeyboardAvoidingView>
       )}
       {/* Mounted per user, so one account never sees another's bots. */}

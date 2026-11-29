@@ -209,3 +209,14 @@ export async function listMediaJobs(token:string){const r=await request<{items:a
 export async function generateMediaImage(token:string,data:{prompt:string;style?:string;aspect_ratio?:string;source_image?:string;strength?:number}){return (await request<{job_id:string;status:string;asset:MediaAsset;quota:MediaQuota}>(token,"/media/generate/image",{method:"POST",body:JSON.stringify(data)},120000))!;}
 export async function generateMediaSpeech(token:string,data:{text:string;speaker?:string}){return (await request<{job_id:string;status:string;asset:MediaAsset;quota:MediaQuota;notice:string}>(token,"/media/generate/speech",{method:"POST",body:JSON.stringify(data)},120000))!;}
 export async function createUgcPlan(token:string,data:{prompt:string;format?:string}){return (await request<{job_id:string;status:string;kind:string;result:any;notice:string}>(token,"/media/ugc/plan",{method:"POST",body:JSON.stringify(data)},30000))!;}
+
+export type RuntimeFile={id:string;filename:string;mime_type:string;size_bytes:number;sha256?:string;status:string;created_at?:string};
+export async function uploadRuntimeFile(token:string,data:{filename:string;mime_type:string;data_base64:string}){const r=await request<RuntimeFile&{indexed_chunks:number}>(token,"/runtime/files",{method:"POST",body:JSON.stringify(data)},120000);if(!r)throw new ApiError(503);return r;}
+export async function listRuntimeFiles(token:string){const r=await request<{items:RuntimeFile[]}>(token,"/runtime/files");return r?.items??[];}
+export async function searchRuntimeFiles(token:string,query:string){const r=await request<{results:any[]}>(token,"/runtime/files/search",{method:"POST",body:JSON.stringify({query})});return r?.results??[];}
+export async function getRuntimeSkills(token:string){const r=await request<{items:{id:string;name:string;description:string;instructions:string;tools:string[];enabled:boolean}[]}>(token,"/runtime/skills");return r?.items??[];}
+export async function setRuntimeSkill(token:string,id:string,enabled:boolean){return request(token,"/runtime/skills/"+encodeURIComponent(id),{method:"PATCH",body:JSON.stringify({enabled})});}
+export async function getRuntimeStatus(token:string){return request(token,"/runtime/status");}
+export async function createMcpConnection(token:string,data:{name:string;server_url:string;bearer_token?:string}){return request(token,"/runtime/mcp",{method:"POST",body:JSON.stringify(data)});}
+export async function listMcpConnections(token:string){const r=await request<{items:any[]}>(token,"/runtime/mcp");return r?.items??[];}
+export async function callMcp(token:string,id:string,action:"tools"|"resources"|"read-resource"|"prompts",data:Record<string,unknown>={}){return request(token,"/runtime/mcp/"+encodeURIComponent(id)+"/"+action,{method:"POST",body:JSON.stringify(data)},30000);}
