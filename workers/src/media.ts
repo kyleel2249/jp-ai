@@ -35,13 +35,14 @@ async function createReplicateVideo(env:Env,user:string,prompt:string,duration:n
  if(!env.REPLICATE_API_TOKEN||!env.REPLICATE_VIDEO_MODEL_VERSION||!/^[a-f0-9]{64}$/i.test(env.REPLICATE_VIDEO_MODEL_VERSION))throw Object.assign(new Error("replicate_video_provider_not_configured"),{status:503});
  if(!env.MEDIA_BUCKET)throw Object.assign(new Error("media_storage_unavailable"),{status:503});
  await reserveVideo(env,user);
- const model=env.REPLICATE_VIDEO_MODEL_VERSION,j=await job(env,user,"video",prompt,model,{duration_seconds:duration,aspect_ratio:aspect},"replicate");
+ const model=env.REPLICATE_VIDEO_MODEL_VERSION;let j="";
  try{
+  j=await job(env,user,"video",prompt,model,{duration_seconds:duration,aspect_ratio:aspect},"replicate");
   const response=await fetch("https://api.replicate.com/v1/predictions",{method:"POST",headers:{"authorization":"Bearer "+env.REPLICATE_API_TOKEN,"content-type":"application/json","accept":"application/json"},body:JSON.stringify({version:model,input:{prompt,duration,aspect_ratio:aspect}}),redirect:"manual",signal:AbortSignal.timeout(15000)});
   const raw=await response.text();if(!response.ok||raw.length>20000)throw new Error("replicate_video_create_failed");const data:any=JSON.parse(raw);if(typeof data.id!=="string")throw new Error("replicate_prediction_id_missing");
   await env.DB.prepare("UPDATE media_jobs SET result_json=?,updated_at=? WHERE id=? AND user_id=?").bind(JSON.stringify({prediction_id:data.id,status:data.status||"starting",duration_seconds:duration}),stamp(),j,user).run();
   return {job_id:j,status:"running",provider:"replicate",prediction_id:data.id,quota:{user_daily_limit:1,global_daily_limit:3},notice:"Video generation uses an external paid provider and consumes provider credits."};
- }catch(e){await env.DB.prepare("UPDATE media_jobs SET status='failed',error_code=?,updated_at=? WHERE id=? AND user_id=?").bind(e instanceof Error?e.message.slice(0,80):"replicate_create_failed",stamp(),j,user).run();await releaseVideo(env,user);throw e}
+ }catch(e){if(j)await env.DB.prepare("UPDATE media_jobs SET status='failed',error_code=?,updated_at=? WHERE id=? AND user_id=?").bind(e instanceof Error?e.message.slice(0,80):"replicate_create_failed",stamp(),j,user).run();await releaseVideo(env,user);throw e}
 }
 async function refreshReplicateVideo(env:Env,user:string,row:any){
  if(!env.REPLICATE_API_TOKEN||!row.result_json)return null;let meta:any;try{meta=JSON.parse(row.result_json)}catch{return null}if(!meta.prediction_id)return null;
@@ -54,9 +55,10 @@ async function refreshReplicateVideo(env:Env,user:string,row:any){
  const u=new URL(output);if(u.protocol!=="https:"||!(u.hostname==="replicate.delivery"||u.hostname.endsWith(".replicate.delivery")))throw new Error("replicate_output_host_rejected");
  const file=await fetch(u,{redirect:"manual",signal:AbortSignal.timeout(30000)});if(!file.ok)throw new Error("replicate_video_download_failed");
  const mime=(file.headers.get("content-type")||"video/mp4").split(";")[0];if(!["video/mp4","video/webm","video/quicktime"].includes(mime))throw new Error("replicate_output_not_video");
- const bytes=new Uint8Array(await file.arrayBuffer());if(!bytes.length||bytes.length>50*1024*1024)throw new Error("replicate_video_size_limit");
+ const declared=Number(file.headers.get("content-length")||0);if(declared>50*1024*1024)throw new Error("replicate_video_size_limit");const reader=file.body?.getReader();if(!reader)throw new Error("replicate_video_body_missing");const chunks:Uint8Array[]=[];let total=0;while(true){const part=await reader.read();if(part.done)break;total+=part.value.length;if(total>50*1024*1024){await reader.cancel();throw new Error("replicate_video_size_limit")}chunks.push(part.value)}const bytes=new Uint8Array(total);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length}if(!bytes.length)throw new Error("replicate_video_empty");
  const ext=mime==="video/webm"?"webm":mime==="video/quicktime"?"mov":"mp4",metaInput=JSON.parse(row.result_json||"{}");
  const asset=await save(env,user,row.id,"video",bytes,mime,"jopearl-video-"+row.id.slice(0,8)+"."+ext,row.prompt,row.model,{provider:"replicate",prediction_id:meta.prediction_id,duration_seconds:metaInput.duration_seconds||null});
+ await env.DB.prepare("UPDATE media_jobs SET result_json=?,updated_at=? WHERE id=? AND user_id=?").bind(JSON.stringify({asset,provider:"replicate",prediction_id:meta.prediction_id}),stamp(),row.id,user).run();
  return {status:"succeeded",asset,provider:"replicate"};
 }
 function makePlan(prompt:string,format:string){
