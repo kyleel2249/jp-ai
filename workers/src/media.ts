@@ -1,7 +1,7 @@
 type User={sub:string;email?:string};
 type AIService={run(model:string,input:Record<string,unknown>):Promise<any>};
 type Bucket={put(key:string,value:ArrayBuffer|Uint8Array,options?:any):Promise<any>;get(key:string):Promise<any>};
-type Env={DB:D1Database;AI?:AIService;MEDIA_BUCKET?:Bucket;MEDIA_VIDEO_ENABLED?:string};
+type Env={DB:D1Database;AI?:AIService;MEDIA_BUCKET?:Bucket;MEDIA_VIDEO_ENABLED?:string;MEDIA_RENDER_PRIMARY_URL?:string;MEDIA_RENDER_SECONDARY_URL?:string;MEDIA_RENDER_TOKEN?:string};
 const json=(data:unknown,status:number,h:Headers)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store",...Object.fromEntries(h)}});
 const stamp=()=>new Date().toISOString(),day=()=>stamp().slice(0,10),uid=()=>crypto.randomUUID();
 const text=(v:unknown,n:number)=>typeof v==="string"?v.trim().slice(0,n):"";
@@ -56,6 +56,11 @@ async function generatePlan(env:Env,prompt:string,format:string){
 export async function handleMediaApi(req:Request,env:Env,user:User,h:Headers):Promise<Response>{
  const path=new URL(req.url).pathname.replace(/^\/api\/v1\/media\/?/,"");
  await env.DB.prepare("INSERT INTO user_profiles(id,email,created_at) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET email=excluded.email").bind(user.sub,user.email??null,stamp()).run();
+ if(req.method==="GET"&&path==="renderer/status"){
+  const check=async(base?:string)=>{if(!base)return {configured:false,healthy:false};try{const u=new URL(base);if(u.protocol!=="https:"||u.username||u.password)throw new Error("unsafe");const r=await fetch(new URL("/health",u),{signal:AbortSignal.timeout(3500)});return {configured:true,healthy:r.ok,status:r.status};}catch{return {configured:true,healthy:false};}};
+  const [primary,secondary]=await Promise.all([check(env.MEDIA_RENDER_PRIMARY_URL),check(env.MEDIA_RENDER_SECONDARY_URL)]);
+  return json({primary,secondary,failover_ready:secondary.configured&&secondary.healthy,automatic_failover:"on_render_transport_or_server_failure"},200,h);
+ }
  if(req.method==="GET"&&path==="quota")return json(await usage(env,user.sub),200,h);
  if(req.method==="GET"&&path==="jobs"){const r=await env.DB.prepare("SELECT id,media_type,provider,model,prompt,status,error_code,result_json,created_at,updated_at FROM media_jobs WHERE user_id=? ORDER BY created_at DESC").bind(user.sub).all<any>();return json({items:(r.results||[]).map((x:any)=>({...x,result:x.result_json?JSON.parse(x.result_json):null}))},200,h);}
  if(req.method==="GET"&&path==="library"){const r=await env.DB.prepare("SELECT id,job_id,kind,filename,mime_type,size_bytes,prompt,model,width,height,metadata_json,created_at FROM media_assets WHERE user_id=? ORDER BY created_at DESC").bind(user.sub).all<any>();return json({items:(r.results||[]).map((x:any)=>({...x,metadata:JSON.parse(x.metadata_json),download_url:"/api/v1/media/assets/"+x.id}))},200,h);}
@@ -63,6 +68,36 @@ export async function handleMediaApi(req:Request,env:Env,user:User,h:Headers):Pr
  if(req.method==="GET"&&match){const a=await env.DB.prepare("SELECT storage_key,mime_type,filename FROM media_assets WHERE id=? AND user_id=?").bind(match[1],user.sub).first<any>();if(!a)return json({detail:"Media asset not found"},404,h);if(!env.MEDIA_BUCKET)return json({detail:"Media storage is not configured"},503,h);const obj=await env.MEDIA_BUCKET.get(a.storage_key);if(!obj)return json({detail:"Media object missing"},404,h);const headers=new Headers(h);headers.set("content-type",a.mime_type);headers.set("content-disposition",'attachment; filename="'+a.filename.replace(/[^a-zA-Z0-9._-]/g,"_")+'"');return new Response(obj.body,{headers});}
  if(req.method!=="POST")return json({detail:"Method not allowed"},405,h);
  let b:any;try{if(Number(req.headers.get("content-length")||0)>7*1024*1024)return json({detail:"Request too large"},413,h);b=await req.json();}catch{return json({detail:"Invalid JSON"},400,h);}
+ if(path==="render"||path==="renderer/render"){
+  if(env.MEDIA_VIDEO_ENABLED!=="true")return json({detail:"FFmpeg rendering is disabled by configuration."},403,h);
+  if(!env.MEDIA_RENDER_TOKEN||(!env.MEDIA_RENDER_PRIMARY_URL&&!env.MEDIA_RENDER_SECONDARY_URL))return json({detail:"No authenticated render service is configured."},503,h);
+  const source=text(b.source_url,4096),u=(()=>{try{return new URL(source)}catch{return null}})();
+  if(!u||u.protocol!=="https:"||u.username||u.password||u.port&&u.port!=="443")return json({detail:"source_url must be an HTTPS signed media URL."},422,h);
+  const duration=Math.max(1,Math.min(120,Number(b.duration_seconds)||30)),width=Math.max(320,Math.min(1920,Number(b.width)||1280)),height=Math.max(240,Math.min(1080,Number(b.height)||720));
+  const jobId=await job(env,user.sub,"video","FFmpeg transcode","jopearl-ffmpeg-renderer");
+  const outputKey="users/"+user.sub.replace(/[^a-zA-Z0-9_-]/g,"_")+"/renders/"+jobId+".mp4";
+  const payload={source_url:source,output_key:outputKey,duration_seconds:duration,width,height};
+  const targets=[env.MEDIA_RENDER_PRIMARY_URL,env.MEDIA_RENDER_SECONDARY_URL].filter(Boolean) as string[];
+  let result:any=null,selected="",lastError="renderer_unavailable";
+  for(let i=0;i<targets.length;i++){
+   const base=targets[i]!;
+   try{
+    const endpoint=new URL("/v1/render",base);
+    if(endpoint.protocol!=="https:"||endpoint.username||endpoint.password)throw new Error("unsafe_renderer_url");
+    const response=await fetch(endpoint,{method:"POST",headers:{"authorization":"Bearer "+env.MEDIA_RENDER_TOKEN,"content-type":"application/json"},body:JSON.stringify(payload),signal:AbortSignal.timeout(210000)});
+    const raw=await response.text();let data:any;try{data=JSON.parse(raw)}catch{data={detail:"invalid_renderer_response"}}
+    if(response.ok&&data.status==="succeeded"){result=data;selected=i===0?"primary":"secondary";break;}
+    lastError=String(data.detail||"renderer_http_"+response.status).slice(0,100);
+    if(response.status<500)break;
+   }catch(e){lastError=e instanceof Error?e.message:"renderer_transport_error";}
+  }
+  if(!result){await env.DB.prepare("UPDATE media_jobs SET status='failed',error_code=?,updated_at=? WHERE id=? AND user_id=?").bind(lastError.slice(0,80),stamp(),jobId,user.sub).run();return json({detail:"Both configured render attempts failed or the request was rejected.",job_id:jobId,error_code:lastError},503,h);}
+  const assetId=uid(),filename="jopearl-render-"+jobId.slice(0,8)+".mp4";
+  await env.DB.prepare("INSERT INTO media_assets(id,user_id,job_id,kind,filename,mime_type,size_bytes,storage_key,prompt,model,width,height,metadata_json,created_at) VALUES(?,?,?,'video',?,'video/mp4',?,?,?,?,?,?,?,?)").bind(assetId,user.sub,jobId,filename,Number(result.size_bytes)||0,outputKey,"FFmpeg render","jopearl-ffmpeg-renderer",width,height,JSON.stringify({renderer:selected,duration_seconds:duration}),stamp()).run();
+  const asset={id:assetId,job_id:jobId,kind:"video",filename,mime_type:"video/mp4",size_bytes:Number(result.size_bytes)||0,download_url:"/api/v1/media/assets/"+assetId};
+  await env.DB.prepare("UPDATE media_jobs SET status='succeeded',result_json=?,updated_at=? WHERE id=? AND user_id=?").bind(JSON.stringify({asset,renderer:selected,output_key:outputKey}),stamp(),jobId,user.sub).run();
+  return json({status:"succeeded",job_id:jobId,asset,renderer:selected,failover_used:selected==="secondary"},201,h);
+ }
  if(path==="ugc/plan"){const p=text(b.prompt,5000);if(p.length<8)return json({detail:"Describe the product or idea in at least 8 characters."},422,h);const result=await generatePlan(env,p,["review","testimonial","unboxing","how_to","product_demo","ad"].includes(b.format)?b.format:"product_demo"),j=await job(env,user.sub,"video",p,"jp-alpha-ugc-storyboard");await env.DB.prepare("UPDATE media_jobs SET status='succeeded',result_json=?,updated_at=? WHERE id=?").bind(JSON.stringify(result),stamp(),j).run();return json({job_id:j,status:"succeeded",kind:"storyboard",result,notice:"Storyboard and subtitle package only; no MP4 has been rendered."},201,h);}
  if(path==="generate/image"){
  const p=text(b.prompt,8000);if(p.length<8)return json({detail:"Image prompt must contain at least 8 characters."},422,h);if(!env.AI)return json({detail:"Cloudflare AI binding is not configured."},503,h);
