@@ -35,7 +35,7 @@ export async function dispatchQueuedAgentJobs(env:Env,limit=1){
    if(latest?.role==="assistant"){
     payload={status:"succeeded",content:latest.content,message_id:latest.id,provider:"persisted",model:"persisted",specialists:[]};
    }else{
-    const request=new Request("https://internal.local/api/v1/jp-alpha/run",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({task:task.slice(0,30000),conversation_id:conversationId,mode:"fast"})});
+    const request=new Request("https://internal.local/api/v1/jp-alpha/run",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({task:task.slice(0,30000),conversation_id:conversationId,mode:"fast",max_tokens:Number(JSON.parse(candidate.budget_json||"{}").max_tokens||4000)})});
     const response=await handleJpAlphaApi(request,env,{sub:candidate.user_id},new Headers());
     payload=await response.json() as any;
     if(!response.ok||payload.status!=="succeeded")throw new Error(String(payload.detail?.code||payload.detail||"agent_execution_failed").slice(0,120));
