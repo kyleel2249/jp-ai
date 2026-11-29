@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from "react-native";
-import { apiConfigured } from "./api";
+import { apiConfigured, getOrderFlowSnapshot, type OrderFlowSnapshot } from "./api";
 import { fetchClosedCandles } from "./marketData";
 import {
   ASSET_CLASSES, DEFAULT_FORM, INTERVALS, STRATEGIES, SYMBOLS, backtestLines, botState, buildMarket,
@@ -32,6 +32,9 @@ export default function TradingScreen({ visible, getToken, onClose }: Props) {
   const [history, setHistory] = useState<{ id: string; items: Trade[] } | null>(null);
   const [automatic, setAutomatic] = useState(false);
   const [paperEnabled, setPaperEnabled] = useState(false);
+  const [orderFlowSymbol,setOrderFlowSymbol]=useState("BTCUSDT");
+  const [orderFlow,setOrderFlow]=useState<OrderFlowSnapshot|null>(null);
+  const [orderFlowLoading,setOrderFlowLoading]=useState(false);
   const feedInFlight = useRef(new Set<string>());
   // Reused until a create succeeds, so a retry cannot make a second bot.
   const createKey = useRef<{ key: string; body: string } | null>(null);
@@ -43,6 +46,16 @@ export default function TradingScreen({ visible, getToken, onClose }: Props) {
     try { setBots(await tradingApi.list(await tokenRef.current())); setError(""); }
     catch (problem) { setError(tradingError(problem)); }
   }, []);
+
+  const refreshOrderFlow=async()=>{
+    if(!apiConfigured||orderFlowLoading)return;
+    const symbol=orderFlowSymbol.trim().toUpperCase();
+    if(!/^[A-Z0-9]{5,20}$/.test(symbol)){setError("Enter a valid Binance symbol such as BTCUSDT.");return;}
+    setOrderFlowLoading(true);
+    try{setOrderFlow(await getOrderFlowSnapshot(await tokenRef.current(),symbol));}
+    catch(problem){setError(tradingError(problem));}
+    finally{setOrderFlowLoading(false);}
+  };
 
   const syncMarketData = useCallback(async () => {
     if (!visible || !apiConfigured || !paperEnabled) return;
@@ -154,6 +167,22 @@ export default function TradingScreen({ visible, getToken, onClose }: Props) {
             {!paperEnabled && <Text style={s.error}>Paper execution is locked by the backend safety gate. Bot setup is available, but Start remains disabled until the backend passes its safety review.</Text>}
             {paperEnabled && <Text style={s.muted}>Phone market feed runs while this trading screen is open. Keep Jopearl AI open to continue sending closed candles.</Text>}
 
+            <View style={s.card}>
+              <Text style={s.cardTitle}>Deterministic order-flow intelligence</Text>
+              <Text style={s.muted}>Binance USD-M futures · live depth, aggressor flow, multi-timeframe trend and visible-liquidity slippage</Text>
+              <View style={{flexDirection:"row",alignItems:"center",gap:8,marginTop:10}}>
+                <TextInput value={orderFlowSymbol} onChangeText={setOrderFlowSymbol} autoCapitalize="characters" autoCorrect={false} style={[s.input,{flex:1,marginBottom:0}]} placeholder="BTCUSDT"/>
+                <Button label={orderFlowLoading?"Loading…":"Analyse"} onPress={()=>void refreshOrderFlow()} disabled={orderFlowLoading}/>
+              </View>
+              {orderFlow&&<>
+                <Text style={s.value}>{orderFlow.symbol} · spread {orderFlow.spread_bps.toFixed(2)} bps · regime {orderFlow.regime.state.replace(/_/g," ")}</Text>
+                <Text style={s.muted}>Book imbalance {orderFlow.imbalance.score.toFixed(3)} · aggressor delta {orderFlow.volume_delta.delta_pct.toFixed(1)}% · trend {orderFlow.trend.aligned}</Text>
+                <Text style={s.value}>Signal: {orderFlow.signal.side.toUpperCase()} · confidence {orderFlow.signal.confidence}/100 · {orderFlow.signal.qualified?"qualified":"not qualified"}</Text>
+                <Text style={s.muted}>Estimated $10,000 round-trip spread + visible-depth impact: {orderFlow.market_impact?.estimated_round_trip_cost_bps===null||orderFlow.market_impact?.estimated_round_trip_cost_bps===undefined?"insufficient displayed depth":orderFlow.market_impact.estimated_round_trip_cost_bps.toFixed(2)+" bps"}</Text>
+                <Text style={s.muted}>Buy depth filled: {orderFlow.market_impact?.buy.fully_filled?"yes":"no"} · sell depth filled: {orderFlow.market_impact?.sell.fully_filled?"yes":"no"}</Text>
+                <Text style={s.muted}>Advisory only. Paper/live order execution is not enabled by this analysis.</Text>
+              </>}
+            </View>
             <Text style={s.section}>Your bots</Text>
             {bots.length === 0 && <Text style={s.muted}>No bots yet. Configure one below.</Text>}
             {bots.map(bot => <View key={bot.id} style={s.card}>
