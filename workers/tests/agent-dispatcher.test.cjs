@@ -8,10 +8,10 @@ test("scheduled JP-Alpha dispatcher fails closed while AI is disabled",async()=>
  assert.equal(queries,0);
 });
 test("scheduled JP-Alpha dispatcher safely idles when the durable queue is empty",async()=>{
- let queries=0;const env={AI_ENABLED:"true",DB:{prepare(sql){queries++;return {bind(){return this;},async first(){assert.match(sql,/status='queued'/);return null;}};}}};
+ let queries=0,runs=0;const env={AI_ENABLED:"true",DB:{prepare(sql){queries++;return {bind(){return this;},async first(){assert.match(sql,/status='queued'/);return null;},async run(){runs++;return {meta:{changes:0}};}};}}};
  const result=await dispatchQueuedAgentJobs(env,1);
  assert.deepEqual(result,{claimed:0,completed:0,failed:0});
- assert.equal(queries,1);
+ assert.equal(queries,2);assert.equal(runs,1);
 });
 
 test("scheduled dispatcher reclaims expired leases and backs off failed attempts",async()=>{
