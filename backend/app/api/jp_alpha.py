@@ -246,9 +246,15 @@ async def run_jp_alpha(payload: JPAlphaRequest, request: Request,
                     raise last_error
                 raise HTTPException(status_code=503, detail="No JP-Alpha model engine is available")
 
-        reports = await asyncio.gather(*(
+        specialist_results = await asyncio.gather(*(
             run_specialist(index, agent_id) for index, agent_id in enumerate(workforce)
-        ))
+        ), return_exceptions=True)
+        specialist_failure = next(
+            (item for item in specialist_results if isinstance(item, BaseException)), None
+        )
+        if specialist_failure is not None:
+            raise specialist_failure
+        reports = [item for item in specialist_results if isinstance(item, dict)]
         for report in reports:
             for key in usage_total:
                 usage_total[key] += report["usage"][key]
