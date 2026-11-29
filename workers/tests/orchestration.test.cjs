@@ -71,6 +71,11 @@ test("oversized payloads are rejected before database writes",async()=>{
  assert.equal(response.status,413);assert.equal(database.rows.size,0);
 });
 
+test("recent execution traces are owner-scoped and decode structured attributes",async()=>{
+ const database={prepare(sql){return {bind(...args){this.args=args;return this;},async all(){assert.match(sql,/FROM agent_traces WHERE user_id=\?/);return {results:[{id:"trace-1",job_id:"job-1",trace_id:"trace-root",span_id:"span-1",parent_span_id:null,agent_name:"JP-Alpha",operation:"scheduled_research",status:"succeeded",started_at:"2026-11-29T00:00:00.000Z",ended_at:"2026-11-29T00:00:01.000Z",duration_ms:1000,input_tokens:20,output_tokens:30,estimated_cost_usd:0,error_code:null,attributes_json:JSON.stringify({provider:"cloudflare"})}]};}}}};
+ const response=await handleOrchestrationApi(request("traces?limit=5"),{DB:database},user,headers);
+ const result=await response.json();assert.equal(response.status,200);assert.equal(result.items[0].attributes.provider,"cloudflare");assert.equal(result.items[0].user_id,undefined);
+});
 test("job-level approval pauses a leased job and approval requeues it exactly once",async()=>{
  const database=db(),env={DB:database};
  let response=await handleOrchestrationApi(request("jobs","POST",{job_type:"research",input:{goal:"Prepare a report"}}),env,user,headers);
