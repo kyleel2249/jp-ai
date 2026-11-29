@@ -60,6 +60,7 @@ function authError(message: string) {
     TOO_MANY_ATTEMPTS_TRY_LATER: "auth/too-many-requests",
     OPERATION_NOT_ALLOWED: "auth/operation-not-allowed",
     API_KEY_INVALID: "auth/configuration-not-found",
+    NETWORK_REQUEST_FAILED: "auth/network-request-failed",
   };
   const code = Object.keys(mapping).find(key => normalized.includes(key));
   const error = new Error(code ? mapping[code] : message) as Error & { code: string };
@@ -91,23 +92,32 @@ async function persist(record: StoredSession | null) {
   publish();
 }
 async function refreshSession() {
-  if (!current) return;
-  const response = await fetch(`https://securetoken.googleapis.com/v1/token?key=${apiKey}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: `grant_type=refresh_token&refresh_token=${encodeURIComponent(current.refreshToken)}`,
-  });
+  const previous = current;
+  if (!previous) return;
+  let response: Response;
+  try {
+    response = await fetch(`https://securetoken.googleapis.com/v1/token?key=${apiKey}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: `grant_type=refresh_token&refresh_token=${encodeURIComponent(previous.refreshToken)}`,
+    });
+  } catch {
+    throw authError("NETWORK_REQUEST_FAILED");
+  }
   const data = await response.json() as {
     user_id?: string; id_token?: string; refresh_token?: string; expires_in?: string;
     error?: { message?: string };
   };
   if (!response.ok || !data.id_token || !data.refresh_token || !data.user_id) {
-    await persist(null);
-    throw authError(data.error?.message || "Session refresh failed.");
+    const failure = authError(data.error?.message || "Session refresh failed.");
+    if (failure.code !== "auth/network-request-failed") await persist(null);
+    throw failure;
   }
+  // A logout or newer refresh may have completed while this request was in flight.
+  if (!current || current.refreshToken !== previous.refreshToken) return;
   await persist({
     uid: data.user_id,
-    email: current.email,
+    email: previous.email,
     idToken: data.id_token,
     refreshToken: data.refresh_token,
     expiresAt: Date.now() + Number(data.expires_in || 3600) * 1000,
@@ -122,9 +132,11 @@ async function restoreSession(): Promise<SessionUser | null> {
     if (!current.uid || !current.refreshToken || !current.idToken) throw new Error("Invalid session");
     if (current.expiresAt <= Date.now() + 60_000) await refreshSession();
     return current ? createUser() : null;
-  } catch {
+  } catch (error) {
+    const code = (error as { code?: string })?.code;
+    if (code === "auth/network-request-failed" && current) return createUser();
     current = null;
-    await SecureStore.deleteItemAsync(SESSION_KEY);
+    await SecureStore.deleteItemAsync(SESSION_KEY).catch(() => undefined);
     return null;
   }
 }
