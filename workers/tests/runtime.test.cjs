@@ -6,7 +6,7 @@ test("calculator tool evaluates bounded arithmetic and records an audit event",a
 test("calculator rejects non-arithmetic input instead of evaluating arbitrary code",async()=>{await assert.rejects(()=>executeRuntimeTool({DB:db()},"user-1","calculator",{expression:"process.exit()"}),/invalid_expression/);});
 test("sandbox endpoint is deliberately limited to arithmetic",async()=>{const r=await handleRuntimeApi(new Request("https://worker.test/api/v1/runtime/sandbox/execute",{method:"POST",body:JSON.stringify({expression:"2^8+1"})}),{DB:db()},{sub:"u"},new Headers());const x=await r.json();assert.equal(r.status,200);assert.equal(x.result,257);assert.match(x.note,/not an arbitrary-code shell/);});
 test("MCP connection rejects non-HTTPS and private network targets",async()=>{const r=await handleRuntimeApi(new Request("https://worker.test/api/v1/runtime/mcp",{method:"POST",body:JSON.stringify({name:"bad",server_url:"http://127.0.0.1:8080"})}),{DB:db()},{sub:"u"},new Headers());assert.equal(r.status,422);});
-test("runtime status declares only implemented public tools and safe sandbox boundary",async()=>{const r=await handleRuntimeApi(new Request("https://worker.test/api/v1/runtime/status"),{DB:db()},{sub:"u"},new Headers());const x=await r.json();assert.ok(x.tools.includes("web_search"));assert.ok(x.tools.includes("semantic_search"));assert.match(x.sandbox,/arithmetic evaluator/);});
+test("runtime status declares only implemented public tools and safe sandbox boundary",async()=>{const r=await handleRuntimeApi(new Request("https://worker.test/api/v1/runtime/status"),{DB:db()},{sub:"u"},new Headers());const x=await r.json();assert.ok(x.tools.includes("web_search"));assert.ok(x.tools.includes("semantic_search"));assert.ok(x.tools.includes("file_export"));assert.match(x.sandbox,/arithmetic evaluator/);});
 
 test("semantic file search ranks private chunks by embedding similarity",async()=>{
  const database={prepare(sql){return {bind(){return this;},async all(){return {results:[{id:"c1",file_id:"f1",source:"strategy.md",content:"order flow imbalance and liquidity",embedding_json:JSON.stringify([1,0,0])},{id:"c2",file_id:"f2",source:"notes.md",content:"unrelated weather notes",embedding_json:JSON.stringify([0,1,0])}]};}}}};
@@ -78,4 +78,19 @@ test("file deletion does not reveal or remove another user's file",async()=>{
  const response=await handleRuntimeApi(new Request("https://worker.test/api/v1/runtime/files/11111111-1111-4111-8111-111111111111",{method:"DELETE"}),{DB:database,MEDIA_BUCKET:{delete:async()=>{deleted=true;}}},{sub:"user-b"},new Headers());
  assert.equal(response.status,404);
  assert.equal(deleted,false);
+});
+
+test("JP-Alpha file_export tool writes a bounded private Markdown artifact",async()=>{
+ const calls=[],stored=[];
+ const database={prepare(sql){return {args:[],bind(...args){this.args=args;return this;},async first(){return null;},async all(){return {results:[]};},async run(){calls.push(sql);return {success:true};}}}};
+ const bucket={async put(key,value,options){stored.push({key,value,options});}};
+ const result=await executeRuntimeTool({DB:database,MEDIA_BUCKET:bucket},"user-a","file_export",{filename:"answer.md",content:"# Answer\\nVerified"});
+ assert.equal(result.filename,"answer.md");
+ assert.equal(result.status,"indexed");
+ assert.equal(stored.length,1);
+ assert.ok(calls.some(sql=>sql.includes("INSERT INTO file_assets")));
+ assert.ok(calls.some(sql=>sql.includes("tool_execution_audit")));
+});
+test("JP-Alpha file_export refuses unsupported file types",async()=>{
+ await assert.rejects(()=>executeRuntimeTool({DB:db(),MEDIA_BUCKET:{put:async()=>{}}},"user-a","file_export",{filename:"payload.html",content:"<script>unsafe</script>",mime_type:"text/html"}),/unsupported_export_format/);
 });
