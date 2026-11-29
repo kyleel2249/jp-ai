@@ -111,6 +111,10 @@ test("market sessions and restored state validation fail closed",()=>{
  assert.throws(()=>new PaperEngine(free(),cfg,60,state),/Invalid persisted engine state/);
  const corrupt=newState(cfg);corrupt.candles=[[T0,100,99,100,100,1]];
  assert.throws(()=>new PaperEngine(free(),cfg,60,corrupt),/OHLCV/);
+ const invalidPosition=newState(cfg);invalidPosition.candles=[bar(0)];invalidPosition.position={side:1,qty:1,initial_qty:1,entry:100,stop:101,distance:1,target:102,risk_usd:1,realised:0,exit_value:0,opened_at:T0,bars:1,partial_done:false,strategies:["momentum_pullback"]};
+ assert.throws(()=>new PaperEngine(free(),cfg,60,invalidPosition),/Invalid persisted engine state/);
+ const invalidPending=newState(cfg);invalidPending.candles=[bar(0)];invalidPending.pending={side:1,atr:1,strategies:["unknown"],ts:T0};
+ assert.throws(()=>new PaperEngine(free(),cfg,60,invalidPending),/Invalid persisted engine state/);
 });
 test("equity and trade ledger reconcile after a forced flatten",()=>{
  const e=opened(1,{leverage:5});
