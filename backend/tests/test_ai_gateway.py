@@ -77,3 +77,15 @@ def test_chat_completions_payload_is_normalized():
     })
     assert content == "OpenAI response"
     assert usage["total_tokens"] == 7
+
+
+def test_anthropic_messages_payload_is_normalized():
+    content, usage = _parse_provider_response("anthropic", {
+        "content": [
+            {"type": "thinking", "thinking": "private"},
+            {"type": "text", "text": "Claude response"},
+        ],
+        "usage": {"input_tokens": 9, "output_tokens": 6},
+    })
+    assert content == "Claude response"
+    assert usage == {"prompt_tokens": 9, "completion_tokens": 6, "total_tokens": 15}
