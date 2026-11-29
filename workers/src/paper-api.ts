@@ -66,13 +66,14 @@ export async function handlePaperApi(request:Request,env:Env,user:User,headers:H
   }
   if(path==="/kill"&&method==="POST"){
    const rows=await db.prepare("SELECT * FROM paper_bots WHERE user_id=? AND (status='running' OR json_extract(state_json,'$.position') IS NOT NULL) ORDER BY id LIMIT 100").bind(uid).all<any>();
-   const stmts:any[]=[];let count=0;
-   for(const row of rows.results??[]){const {cfg,engine}=engineFor(row);engine.flatten("kill_switch");const next=Number(row.revision)+1;
+   const stmts:any[]=[];const updateIndexes:number[]=[];
+   for(const row of rows.results??[]){const {engine}=engineFor(row);engine.flatten("kill_switch");const next=Number(row.revision)+1,now=Math.floor(Date.now()/1000),mutationId=crypto.randomUUID();
+    updateIndexes.push(stmts.length);
     stmts.push({sql:"UPDATE paper_bots SET status='stopped',state_json=?,revision=revision+1,last_checked_at=?,mutation_id=? WHERE id=? AND user_id=? AND revision=?",
      args:[JSON.stringify(engine.state),now,mutationId,row.id,uid,row.revision]});
-    stmts.push(...await insertTradeStatements(uid,row.id,engine.closed,next,mutationId));count++;
+    stmts.push(...await insertTradeStatements(uid,row.id,engine.closed,next,mutationId));
    }
-   if(stmts.length)await batch(db,stmts);
+   let count=0;if(stmts.length){const results=await batch(db,stmts);count=updateIndexes.filter(index=>results[index]?.meta.changes===1).length;}
    return response(200,{stopped:count},headers);
   }
   const match=path.match(/^\/bots\/([0-9a-f-]{36})(?:\/(start|stop|candles|trades))?$/i);
@@ -98,7 +99,7 @@ export async function handlePaperApi(request:Request,env:Env,user:User,headers:H
   }
   if(action==="stop"&&method==="POST"){
    const {cfg,engine}=engineFor(row);engine.flatten("stopped_by_user");const next=Number(row.revision)+1,now=Math.floor(Date.now()/1000),mutationId=crypto.randomUUID();
-   const stmts:any[]=[{sql:"UPDATE paper_bots SET status='stopped',state_json=?,revision=revision+1,last_checked_at=? WHERE id=? AND user_id=? AND revision=?",args:[JSON.stringify(engine.state),now,mutationId,id,uid,row.revision]},...await insertTradeStatements(uid,id,engine.closed,next,mutationId)];
+   const stmts:any[]=[{sql:"UPDATE paper_bots SET status='stopped',state_json=?,revision=revision+1,last_checked_at=?,mutation_id=? WHERE id=? AND user_id=? AND revision=?",args:[JSON.stringify(engine.state),now,mutationId,id,uid,row.revision]},...await insertTradeStatements(uid,id,engine.closed,next,mutationId)];
    const result=await batch(db,stmts);if(result[0].meta.changes!==1)return response(409,{detail:"Bot changed concurrently; reload and retry"},headers);
    const fresh=await owned(db,id,uid);return response(200,view(fresh,engine.state,cfg),headers);
   }
