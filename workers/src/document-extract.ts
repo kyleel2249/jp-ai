@@ -40,6 +40,13 @@ async function unzip(bytes:Uint8Array):Promise<Map<string,Uint8Array>>{
  }
  return entries;
 }
+async function inflateZlib(data:Uint8Array):Promise<Uint8Array>{
+ const buffer=data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength) as ArrayBuffer;
+ const stream=new Blob([buffer]).stream().pipeThrough(new DecompressionStream("deflate" as any));
+ const result=new Uint8Array(await new Response(stream).arrayBuffer());
+ if(result.byteLength>MAX_ENTRY_BYTES)throw new Error("document_uncompressed_limit");
+ return result;
+}
 function officeText(entries:Map<string,Uint8Array>,kind:"docx"|"xlsx"|"pptx"){
  const read=(name:string)=>{const data=entries.get(name);return data?decoder.decode(data):""};
  if(kind==="docx"){
@@ -74,7 +81,7 @@ function pdfHex(hex:string){const clean=hex.replace(/\s/g,"");if(clean.length%2)
 function extractPdfStrings(source:string){const blocks:string[]=[];const re=/BT([\s\S]*?)ET/g;let m;while((m=re.exec(source))){const block=m[1];let i=0,parts:string[]=[];while(i<block.length){if(block[i]==="("){const item=pdfLiteral(block,i);if(item){parts.push(item.value);i=item.next;continue;}}else if(block[i]==="<"&&block[i+1]!=="<"){const end=block.indexOf(">",i+1);if(end>i){parts.push(pdfHex(block.slice(i+1,end)));i=end+1;continue;}}i++;}const text=parts.join(" ").replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g," ").replace(/\s+/g," ").trim();if(text)blocks.push(text);}return blocks;}
 async function pdfText(bytes:Uint8Array){
  const raw=new TextDecoder("windows-1252").decode(bytes),sources=[raw];let pos=0;
- while((pos=raw.indexOf("stream",pos))>=0){let start=pos+6;if(raw[start]==="\r"&&raw[start+1]==="\n")start+=2;else if(raw[start]==="\n"||raw[start]==="\r")start++;const end=raw.indexOf("endstream",start);if(end<0)break;const dict=raw.slice(Math.max(0,raw.lastIndexOf("obj",pos-1)),pos);if(/FlateDecode/.test(dict)){try{const compressed=bytes.slice(start,end);sources.push(new TextDecoder("windows-1252").decode(await inflateRaw(compressed)))}catch{/* skip unsupported or invalid compressed stream */}}else sources.push(raw.slice(start,end));pos=end+9;}
+ while((pos=raw.indexOf("stream",pos))>=0){let start=pos+6;if(raw[start]==="\r"&&raw[start+1]==="\n")start+=2;else if(raw[start]==="\n"||raw[start]==="\r")start++;const end=raw.indexOf("endstream",start);if(end<0)break;const dict=raw.slice(Math.max(0,raw.lastIndexOf("obj",pos-1)),pos);if(/FlateDecode/.test(dict)){try{let compressed=bytes.slice(start,end);while(compressed.length&&(compressed[compressed.length-1]===10||compressed[compressed.length-1]===13))compressed=compressed.slice(0,-1);sources.push(new TextDecoder("windows-1252").decode(await inflateZlib(compressed)))}catch{/* skip unsupported or invalid compressed stream */}}else sources.push(raw.slice(start,end));pos=end+9;}
  const blocks=sources.flatMap(extractPdfStrings);return [...new Set(blocks)].join("\n");
 }
 export async function extractDocumentText(filename:string,mime:string,bytes:Uint8Array):Promise<{text:string;format:string;extractor:string}>{
