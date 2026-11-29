@@ -17,17 +17,17 @@ Set these variables on a trusted backend runtime only:
 
 ```dotenv
 AI_ENABLED=true
-AI_PROVIDER=openai-compatible
+AI_PROVIDER=groq
 AI_API_KEY=<secret>
-AI_BASE_URL=https://api.openai.com/v1
-AI_MODEL=<model-supported-by-your-provider>
+AI_BASE_URL=https://api.groq.com/openai/v1
+AI_MODEL=openai/gpt-oss-20b
 AI_MAX_OUTPUT_TOKENS=1200
 AI_REQUESTS_PER_MINUTE=5
 ```
 
-The OpenAI-compatible adapter uses `POST /chat/completions`. Other compatible providers can use their own HTTPS base URL. Do not put a provider key in GitHub source, Expo public variables, Android resources, or the APK.
+The default preset targets Groq's OpenAI-compatible endpoint and a model listed on its Free Plan rate-limit page. Groq documents the base URL and model-specific free-plan limits; those limits are organization-wide and may change. See https://console.groq.com/docs/openai and https://console.groq.com/docs/rate-limits. Create a Groq account and key yourself, verify that the Free plan is available, and add the key only to a trusted backend runtime. Do not put a provider key in GitHub source, Expo public variables, Android resources, or the APK.
 
-**Cost policy:** enabling a paid inference provider can incur charges. Jopearl AI must remain `AI_ENABLED=false` unless the operator has independently verified an eligible no-cost allowance and configured provider-side hard spend/rate controls. The gateway's per-user request throttle is not a provider billing cap. No provider credentials or free inference allowance are supplied by this repository.
+**Cost policy:** the gateway remains disabled by default. Do not enable paid Developer usage, attach a payment method, or upgrade. If the provider requires a payment method or offers only paid usage to your account, leave `AI_ENABLED=false`. Free-tier limits are not a dollar hard cap and may change; the app's per-user throttle is an additional safeguard, not a billing cap.
 
 ## API
 
