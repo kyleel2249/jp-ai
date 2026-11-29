@@ -4,7 +4,7 @@ import {
   SafeAreaView, ScrollView, Share, StatusBar, StyleSheet, AppState, Text, TextInput, View, Modal,
 } from "react-native";
 import { onAuthStateChanged, signIn, signUp, resetPassword, logOut, firebaseConfigured, sessionIsSaved, type SessionUser } from "./src/auth";
-import { apiConfigured, listRemoteConversations, getRemoteConversation, createRemoteConversation, appendRemoteMessage, deleteRemoteConversation, renameRemoteConversation, generateAssistantResponse, dispatchAgent, listMemories, createMemory, updateMemory, deleteMemory, type SpecialistAgent, type MemoryKind, type UserMemory } from "./src/api";
+import { apiConfigured, listRemoteConversations, getRemoteConversation, createRemoteConversation, appendRemoteMessage, deleteRemoteConversation, renameRemoteConversation, generateAssistantResponse, dispatchAgent, listMemories, createMemory, updateMemory, deleteMemory, listProviderPresets, listProviderCredentials, addProviderCredential, deleteProviderCredential, type SpecialistAgent, type MemoryKind, type UserMemory, type ProviderId, type ProviderPreset, type ProviderCredential } from "./src/api";
 import { createSyncEngine, pendingCount, type SyncApi } from "./src/sync";
 import { loadConversations, saveConversations, type LocalConversation, type LocalMessage } from "./src/storage";
 
@@ -29,6 +29,16 @@ export default function App() {
   const [generating, setGenerating] = useState(false);
   const [selectedAgent, setSelectedAgent] = useState<SpecialistAgent>("general");
   const [memoryOpen, setMemoryOpen] = useState(false);
+  const [providersOpen, setProvidersOpen] = useState(false);
+  const [providerPresets, setProviderPresets] = useState<ProviderPreset[]>([]);
+  const [providerCredentials, setProviderCredentials] = useState<ProviderCredential[]>([]);
+  const [providerChoice, setProviderChoice] = useState<ProviderId>("openai");
+  const [providerLabel, setProviderLabel] = useState("My API key");
+  const [providerKey, setProviderKey] = useState("");
+  const [providerModel, setProviderModel] = useState("");
+  const [providerDefault, setProviderDefault] = useState(true);
+  const [providerLoading, setProviderLoading] = useState(false);
+  const [providerError, setProviderError] = useState("");
   const [memories, setMemories] = useState<UserMemory[]>([]);
   const [memoryDraft, setMemoryDraft] = useState("");
   const [memoryEditingId, setMemoryEditingId] = useState<string | null>(null);
@@ -209,6 +219,56 @@ export default function App() {
     finally { setMemoryLoading(false); }
   };
 
+  const openProviders = async () => {
+    setProvidersOpen(true);
+    setProviderError("");
+    if (!apiConfigured || !user) {
+      setProviderError("Connect the HTTPS backend first. API keys are never stored in the APK.");
+      return;
+    }
+    setProviderLoading(true);
+    try {
+      const token = await user.getIdToken();
+      const [presets, credentials] = await Promise.all([listProviderPresets(token), listProviderCredentials(token)]);
+      setProviderPresets(presets);
+      setProviderCredentials(credentials);
+      const chosen = presets.find(item => item.id === providerChoice);
+      if (chosen) setProviderModel(chosen.model);
+    } catch {
+      setProviderError("Could not load provider settings. Check backend deployment and encryption-key configuration.");
+    } finally { setProviderLoading(false); }
+  };
+
+  const saveProviderKey = async () => {
+    if (!user || !providerKey.trim() || providerLoading) return;
+    setProviderLoading(true);
+    setProviderError("");
+    try {
+      const item = await addProviderCredential(await user.getIdToken(), {
+        provider: providerChoice, label: providerLabel.trim() || "My API key",
+        api_key: providerKey.trim(), model: providerModel.trim() || undefined, make_default: providerDefault,
+      });
+      setProviderCredentials(previous => [...previous, item]);
+      setProviderKey("");
+      Alert.alert("API key saved", "The key is encrypted on the backend. It will not be shown again.");
+    } catch (error) {
+      const status = (error as { status?: number })?.status;
+      setProviderError(status === 503
+        ? "The backend key-vault encryption key is not configured. Ask the backend administrator to configure AI_CREDENTIAL_ENCRYPTION_KEY."
+        : "Could not save this API key. Check the provider key and backend connection.");
+    } finally { setProviderLoading(false); }
+  };
+
+  const removeProviderKey = async (id: string) => {
+    if (!user || providerLoading) return;
+    setProviderLoading(true);
+    try {
+      await deleteProviderCredential(await user.getIdToken(), id);
+      setProviderCredentials(previous => previous.filter(item => item.id !== id));
+    } catch { setProviderError("Could not delete this API key. Please retry."); }
+    finally { setProviderLoading(false); }
+  };
+
   const saveMemory = async () => {
     const content = memoryDraft.trim();
     if (!content || !user || memoryLoading) return;
@@ -327,6 +387,7 @@ export default function App() {
           <Text style={styles.homeTitle}>Good to see you.</Text>
           <Text style={styles.subheading}>What would you like to work on?</Text>
           {!sessionIsSaved() && <View style={styles.notice}><Text style={styles.noticeTitle}>Sign-in not saved on this device</Text><Text style={styles.noticeText}>You can keep working, but you will need to sign in again after closing the app.</Text></View>}
+          <Pressable style={styles.memoryShortcut} onPress={() => void openProviders()}><Text style={styles.memoryShortcutIcon}>⌘</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>AI provider connections</Text><Text style={styles.memoryShortcutSub}>Add multiple OpenAI, Grok, Gemini and other API keys</Text></View><Text style={styles.arrow}>›</Text></Pressable>
           <Pressable style={styles.memoryShortcut} onPress={() => void openMemory()}><Text style={styles.memoryShortcutIcon}>✧</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>Personal memory</Text><Text style={styles.memoryShortcutSub}>Review and manage what Jopearl AI remembers</Text></View><Text style={styles.arrow}>›</Text></Pressable>
           <Pressable style={styles.newChat} onPress={createConversation}><Text style={styles.newChatIcon}>＋</Text><View style={styles.flex}><Text style={styles.newChatTitle}>Start a conversation</Text><Text style={styles.newChatSub}>Open a fresh workspace</Text></View><Text style={styles.arrow}>›</Text></Pressable>
           <View style={styles.sectionRow}><Text style={styles.sectionTitle}>Recent conversations</Text><Text style={styles.count}>{total}</Text></View>
@@ -352,7 +413,7 @@ export default function App() {
             {generating && <View style={styles.notice}><Text style={styles.noticeTitle}>Jopearl AI is thinking…</Text><Text style={styles.noticeText}>Your message has been securely sent to the configured AI service.</Text></View>}
           </ScrollView>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.agentBar}>
-            {(["general", "research", "writing", "coding", "analysis", "planning", "orchestrator"] as SpecialistAgent[]).map(agent =>
+            {(["general", "research", "writing", "coding", "analysis", "planning", "orchestrator", "software_delivery", "frontend_experience"] as SpecialistAgent[]).map(agent =>
               <Pressable key={agent} accessibilityRole="button" accessibilityState={{ selected: selectedAgent === agent }}
                 onPress={() => setSelectedAgent(agent)} style={[styles.agentChip, selectedAgent === agent && styles.agentChipActive]}>
                 <Text style={[styles.agentChipText, selectedAgent === agent && styles.agentChipTextActive]}>{agent.toUpperCase()}</Text>
@@ -362,6 +423,37 @@ export default function App() {
           <View style={styles.composer}><TextInput value={draft} onChangeText={setDraft} placeholder="Write a message…" placeholderTextColor="#777D9A" style={styles.composerInput} multiline maxLength={100000} /><Pressable accessibilityRole="button" accessibilityLabel="Send message" onPress={sendMessage} disabled={!draft.trim() || generating} style={[styles.send, (!draft.trim() || generating) && styles.disabled]}><Text style={styles.sendText}>{generating ? "…" : "↑"}</Text></Pressable></View>
         </KeyboardAvoidingView>
       )}
+      <Modal visible={providersOpen} transparent animationType="slide" onRequestClose={() => setProvidersOpen(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalCard, styles.memoryModal]}>
+            <View style={styles.memoryHeader}><Text style={styles.modalTitle}>AI provider connections</Text><Pressable onPress={() => setProvidersOpen(false)}><Text style={styles.memoryClose}>CLOSE</Text></Pressable></View>
+            <Text style={styles.noticeText}>Add more than one key per provider. Keys are encrypted by the backend and are never returned to this device or embedded in the APK. Usage and charges are controlled by each provider account.</Text>
+            <Text style={styles.label}>PROVIDER</Text>
+            <View style={styles.memoryKinds}>
+              {providerPresets.map(item => <Pressable key={item.id} onPress={() => { setProviderChoice(item.id); setProviderModel(item.model); }} style={[styles.agentChip, providerChoice === item.id && styles.agentChipActive]}><Text style={[styles.agentChipText, providerChoice === item.id && styles.agentChipTextActive]}>{item.name.toUpperCase()}</Text></Pressable>)}
+              {providerPresets.length === 0 && <Text style={styles.muted}>Provider list loads when the backend is connected.</Text>}
+            </View>
+            <Text style={styles.label}>LABEL</Text>
+            <TextInput value={providerLabel} onChangeText={setProviderLabel} placeholder="Work key / Backup key" placeholderTextColor="#777D9A" style={styles.field} />
+            <Text style={styles.label}>API KEY</Text>
+            <TextInput value={providerKey} onChangeText={setProviderKey} placeholder="Paste provider API key" placeholderTextColor="#777D9A" secureTextEntry autoCapitalize="none" autoCorrect={false} style={styles.field} />
+            <Text style={styles.label}>MODEL (OPTIONAL)</Text>
+            <TextInput value={providerModel} onChangeText={setProviderModel} placeholder="Provider default model" placeholderTextColor="#777D9A" autoCapitalize="none" style={styles.field} />
+            <Pressable onPress={() => setProviderDefault(value => !value)} style={styles.modalCancel}><Text style={styles.modalCancelText}>{providerDefault ? "✓  Make this the default key" : "○  Save as backup key"}</Text></Pressable>
+            <Pressable onPress={() => void saveProviderKey()} disabled={!providerKey.trim() || providerLoading || !providerPresets.length} style={[styles.primary, (!providerKey.trim() || providerLoading || !providerPresets.length) && styles.disabled]}><Text style={styles.primaryText}>{providerLoading ? "PLEASE WAIT…" : "SAVE API KEY"}</Text></Pressable>
+            {!!providerError && <Text style={styles.error}>{providerError}</Text>}
+            <Text style={styles.sectionTitle}>Saved keys ({providerCredentials.length})</Text>
+            <ScrollView style={styles.memoryList}>
+              {providerCredentials.map(item => <View key={item.id} style={styles.memoryCard}>
+                <View style={styles.memoryHeader}><Text style={styles.memoryKind}>{item.provider_name.toUpperCase()}</Text><Pressable onPress={() => void removeProviderKey(item.id)}><Text style={styles.memoryDelete}>DELETE</Text></Pressable></View>
+                <Text style={styles.memoryContent}>{item.label} · {item.model}{item.is_default ? " · DEFAULT" : ""}</Text>
+                <Text style={styles.muted}>{item.masked_key}</Text>
+              </View>)}
+              {!providerLoading && providerCredentials.length === 0 && <Text style={styles.muted}>No provider keys saved yet.</Text>}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
       <Modal visible={memoryOpen} transparent animationType="slide" onRequestClose={() => setMemoryOpen(false)}>
         <View style={styles.modalBackdrop}>
           <View style={[styles.modalCard, styles.memoryModal]}>
