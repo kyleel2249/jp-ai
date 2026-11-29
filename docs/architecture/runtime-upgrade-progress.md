@@ -88,3 +88,25 @@ Updated: 2026-11-29
 ### Still not fully implemented or verified
 
 Interactive computer-use (click/type/screenshots/persistent sessions), MCP OAuth and trust/scope/revocation lifecycle, persistent interpreter workspaces and package management, scanned-PDF OCR, direct inline image input, live audio/video understanding, video transcription, actual MP4 rendering and generative video, learned vector reranking, validated FX market feeds, multi-step agent workflows with enforced budgets/compensation, and automated evaluator workers remain outstanding. Remote D1 migrations, Browser Run, Vectorize provisioning, cron execution and physical Android verification also require deployment/device checks.
+
+### Workflow-engine foundation tranche — 2026-11-29
+
+- Added migration 0011 for user-scoped workflow runs, ordered steps, durable events and workflow evaluation records.
+- Added authenticated `/api/v1/workflows` endpoints for workflow creation, user-scoped reads, dependency-aware step dispatch, step completion/failure, reverse-order compensation dispatch/completion, event history and normalized evaluation records.
+- Workflow plans are bounded to 20 uniquely named steps, reject dependency cycles/missing dependencies, and persist their action/compensation descriptors as data. The engine does not execute arbitrary user-supplied code or silently run consequential actions; a trusted executor must consume the returned step descriptor and report completion.
+- Failure marks completed compensatable steps in reverse ordinal order. Compensation dispatch is explicit and serialized through the advance endpoint; this is a compensation orchestration foundation, not a complete saga executor with external-system adapters or guaranteed rollback.
+- Added regression tests for DAG ordering, invalid dependencies and user isolation. The test build now includes the workflow API module.
+- Worker readiness checks now require the four workflow tables. Migration 0011 must be applied remotely before the deployed Worker will report ready.
+- The evaluation endpoint persists four bounded rubric dimensions (correctness, completeness, groundedness and policy compliance). Automated model-based judging, golden datasets, regression gates and evaluator scheduling are still outstanding; caller-supplied scores are not represented as independent automated evaluation.
+
+### Current requested capabilities — status after this tranche
+
+- Full multi-step workflows: durable DAG/state and reverse-order compensation queue implemented in code; autonomous execution adapters, approval integration at each consequential step, robust compensation-failure recovery and end-to-end runtime verification remain.
+- Interactive computer use: still read-only Browser Run; click/type/screenshot streaming, persistent authenticated sessions and human handoff are not implemented.
+- MCP OAuth: discovery/PKCE/token lifecycle, trust verification, scope management and revocation are not yet implemented. Existing MCP discovery and tool approval queue remain.
+- Persistent interpreter: file-mount support is ephemeral; persistent workspace storage, package installation and resource quotas remain.
+- Scanned PDF OCR/layout: scanned-page OCR and layout reconstruction with coordinate/provenance preservation remain.
+- Inline multimodal chat, live audio/video and video-to-text: not yet implemented; stored image QA and uploaded-audio transcription are separate gated capabilities.
+- MP4 rendering and generative video: not implemented; requires a separate media worker/transcoder and a free/low-cost provider with explicitly understood quotas.
+- FX/multi-venue feeds: validated multi-source FX ingestion, quote freshness/consistency scoring and venue normalization remain; existing Binance order-flow analytics are crypto-focused and advisory.
+
