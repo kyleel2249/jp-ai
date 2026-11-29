@@ -94,3 +94,31 @@ test("JP-Alpha file_export tool writes a bounded private Markdown artifact",asyn
 test("JP-Alpha file_export refuses unsupported file types",async()=>{
  await assert.rejects(()=>executeRuntimeTool({DB:db(),MEDIA_BUCKET:{put:async()=>{}}},"user-a","file_export",{filename:"payload.html",content:"<script>unsafe</script>",mime_type:"text/html"}),/unsupported_export_format/);
 });
+
+test("MCP tool calls are queued for approval and never executed on request",async()=>{
+ const statements=[];
+ const database={prepare(sql){return {args:[],bind(...args){this.args=args;return this;},async first(){return sql.includes("FROM mcp_connections")?{id:"22222222-2222-4222-8222-222222222222"}:null;},async all(){return {results:[]};},async run(){statements.push({sql,args:this.args});return {success:true,meta:{changes:1}};}}}};
+ const response=await handleRuntimeApi(new Request("https://worker.test/api/v1/runtime/mcp/22222222-2222-4222-8222-222222222222/tools",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action:"call",name:"send_message",arguments:{text:"hello"}})}),{DB:database},{sub:"user-a"},new Headers());
+ const result=await response.json();
+ assert.equal(response.status,202);
+ assert.equal(result.status,"pending_approval");
+ assert.ok(statements.some(x=>x.sql.includes("INSERT INTO mcp_tool_approvals")));
+ assert.ok(!statements.some(x=>x.sql.includes("UPDATE mcp_connections SET session_id")));
+});
+test("MCP approval denial is user-scoped and does not contact the remote server",async()=>{
+ const approvalId="33333333-3333-4333-8333-333333333333";
+ const row={id:approvalId,user_id:"user-a",connection_id:"22222222-2222-4222-8222-222222222222",tool_name:"send_message",arguments_json:"{}",status:"pending",expires_at:new Date(Date.now()+60000).toISOString()};
+ const statements=[];
+ const database={prepare(sql){return {args:[],bind(...args){this.args=args;return this;},async first(){return row;},async run(){statements.push(sql);return {success:true,meta:{changes:1}};}}}};
+ const response=await handleRuntimeApi(new Request("https://worker.test/api/v1/runtime/mcp/approvals/"+approvalId,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({decision:"deny"})}),{DB:database},{sub:"user-a"},new Headers());
+ const result=await response.json();
+ assert.equal(response.status,200);
+ assert.equal(result.status,"denied");
+ assert.ok(statements.some(sql=>sql.includes("status='denied'")));
+ assert.ok(!statements.some(sql=>sql.includes("UPDATE mcp_connections SET session_id")));
+});
+test("MCP approval cannot be read by a different user",async()=>{
+ const database={prepare(){return {bind(){return this;},async first(){return null;}}}};
+ const response=await handleRuntimeApi(new Request("https://worker.test/api/v1/runtime/mcp/approvals/33333333-3333-4333-8333-333333333333",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({decision:"approve"})}),{DB:database},{sub:"user-b"},new Headers());
+ assert.equal(response.status,404);
+});
