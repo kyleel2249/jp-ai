@@ -185,3 +185,11 @@ test("public HTTPS tools and browser navigation reject every IP literal and loca
   await assert.rejects(()=>executeRuntimeTool({DB:db()},"user-a","web_fetch",{url}),/unsafe_url/);
  }
 });
+
+test("code interpreter fails closed when the isolated Browser Run sandbox is unavailable",async()=>{
+ await assert.rejects(()=>executeRuntimeTool({DB:db()},"user-a","code_interpreter",{language:"python",code:"print(1+1)"}),/sandbox_unavailable/);
+});
+test("code interpreter rejects unsupported languages and oversized source before launching a browser",async()=>{
+ await assert.rejects(()=>executeRuntimeTool({DB:db()},"user-a","code_interpreter",{language:"ruby",code:"puts 1"}),/unsupported_language/);
+ await assert.rejects(()=>executeRuntimeTool({DB:db()},"user-a","code_interpreter",{language:"javascript",code:"x".repeat(15001)}),/code_size_limit/);
+});
