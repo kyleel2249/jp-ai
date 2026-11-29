@@ -4,7 +4,7 @@ import {
   SafeAreaView, ScrollView, Share, StatusBar, StyleSheet, AppState, Text, TextInput, View, Modal,
 } from "react-native";
 import { onAuthStateChanged, signIn, signUp, resetPassword, logOut, firebaseConfigured, sessionIsSaved, type SessionUser } from "./src/auth";
-import { apiConfigured, listRemoteConversations, getRemoteConversation, createRemoteConversation, appendRemoteMessage, deleteRemoteConversation, renameRemoteConversation, generateAssistantResponse } from "./src/api";
+import { apiConfigured, listRemoteConversations, getRemoteConversation, createRemoteConversation, appendRemoteMessage, deleteRemoteConversation, renameRemoteConversation, generateAssistantResponse, dispatchAgent, type SpecialistAgent } from "./src/api";
 import { createSyncEngine, pendingCount, type SyncApi } from "./src/sync";
 import { loadConversations, saveConversations, type LocalConversation, type LocalMessage } from "./src/storage";
 
@@ -27,6 +27,7 @@ export default function App() {
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [generating, setGenerating] = useState(false);
+  const [selectedAgent, setSelectedAgent] = useState<SpecialistAgent>("general");
   const [error, setError] = useState("");
   const [conversations, setConversations] = useState<LocalConversation[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -151,14 +152,19 @@ export default function App() {
           throw new Error("Your message is saved on this device, but could not reach the AI service.");
         }
         const token = await user.getIdToken();
-        const answer = await generateAssistantResponse(token, latest.remoteId, content, messageId);
+        const answer = selectedAgent === "general"
+          ? await generateAssistantResponse(token, latest.remoteId, content, messageId)
+          : await dispatchAgent(token, selectedAgent, content, latest.remoteId, messageId);
+        const remoteMessageId = "message_id" in answer ? answer.message_id : answer.id;
+        const answerTime = answer.created_at || new Date().toISOString();
         update(items => items.map(item => item.id !== conversationId ? item : ({
           ...item,
-          updatedAt: answer.created_at,
-          messages: item.messages.some(existing => existing.remoteId === answer.id) ? item.messages
+          updatedAt: answerTime,
+          messages: remoteMessageId && item.messages.some(existing => existing.remoteId === remoteMessageId) ? item.messages
             : [...item.messages, {
-              id: `assistant-${answer.id}`, remoteId: answer.id, role: "assistant",
-              content: answer.content, createdAt: answer.created_at,
+              id: "assistant-" + (remoteMessageId || answer.id),
+              ...(remoteMessageId ? { remoteId: remoteMessageId } : {}),
+              role: "assistant", content: answer.content, createdAt: answerTime,
             }],
         })));
         requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
@@ -294,6 +300,14 @@ export default function App() {
               active.messages.map(m => <View key={m.id} style={[styles.message, m.role !== "user" && styles.reply]}><Text style={styles.messageRole}>{m.role === "user" ? "YOU" : m.role.toUpperCase()}</Text><Text selectable style={styles.messageText}>{m.content}</Text>{apiConfigured && (m.pending || m.rejected) && <Text style={styles.messageStatus}>{m.rejected ? "Not accepted by server · saved here" : "Waiting to sync"}</Text>}</View>)}
             {generating && <View style={styles.notice}><Text style={styles.noticeTitle}>Jopearl AI is thinking…</Text><Text style={styles.noticeText}>Your message has been securely sent to the configured AI service.</Text></View>}
           </ScrollView>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.agentBar}>
+            {(["general", "research", "writing", "coding", "analysis", "planning"] as SpecialistAgent[]).map(agent =>
+              <Pressable key={agent} accessibilityRole="button" accessibilityState={{ selected: selectedAgent === agent }}
+                onPress={() => setSelectedAgent(agent)} style={[styles.agentChip, selectedAgent === agent && styles.agentChipActive]}>
+                <Text style={[styles.agentChipText, selectedAgent === agent && styles.agentChipTextActive]}>{agent.toUpperCase()}</Text>
+              </Pressable>
+            )}
+          </ScrollView>
           <View style={styles.composer}><TextInput value={draft} onChangeText={setDraft} placeholder="Write a message…" placeholderTextColor="#777D9A" style={styles.composerInput} multiline maxLength={100000} /><Pressable accessibilityRole="button" accessibilityLabel="Send message" onPress={sendMessage} disabled={!draft.trim() || generating} style={[styles.send, (!draft.trim() || generating) && styles.disabled]}><Text style={styles.sendText}>{generating ? "…" : "↑"}</Text></Pressable></View>
         </KeyboardAvoidingView>
       )}
@@ -353,5 +367,6 @@ const styles = StyleSheet.create({
   notice:{marginTop:22,padding:15,borderRadius:15,backgroundColor:"#151A30",borderWidth:1,borderColor:"#2D3152"},noticeTitle:{color:"#BDB4FF",fontSize:12,fontWeight:"800"},noticeText:{color:"#969DBB",fontSize:11,lineHeight:17,marginTop:6},
   chatHead:{paddingHorizontal:20,paddingVertical:13,borderBottomWidth:1,borderBottomColor:"#202641",gap:8},back:{color:"#B7AEFF",fontSize:13,fontWeight:"700"},chatTitle:{color:"#F5F6FF",fontSize:15,fontWeight:"800"},messages:{padding:18,paddingBottom:28,flexGrow:1},message:{alignSelf:"flex-end",maxWidth:"88%",backgroundColor:"#37306F",padding:14,borderRadius:16,borderBottomRightRadius:4,marginVertical:7},messageRole:{color:"#C8BEFF",fontSize:9,fontWeight:"800",letterSpacing:1,marginBottom:6},messageText:{color:"#FFFFFF",fontSize:14,lineHeight:21},
   modalBackdrop:{flex:1,backgroundColor:"rgba(0,0,0,0.72)",justifyContent:"center",padding:24},modalCard:{backgroundColor:"#171B30",borderRadius:20,borderWidth:1,borderColor:"#3A3D65",padding:20},modalTitle:{color:"#F5F6FF",fontSize:18,fontWeight:"800",marginBottom:18},modalActions:{flexDirection:"row",justifyContent:"flex-end",gap:10},modalCancel:{paddingHorizontal:16,paddingVertical:13,borderRadius:12,backgroundColor:"#282D49"},modalCancelText:{color:"#D1D5ED",fontWeight:"700"},modalSave:{paddingHorizontal:18,paddingVertical:13,borderRadius:12,backgroundColor:"#705BEE"},
+  agentBar:{paddingHorizontal:12,paddingVertical:8,gap:8},agentChip:{borderRadius:20,borderWidth:1,borderColor:"#343A59",paddingHorizontal:12,paddingVertical:8},agentChipActive:{backgroundColor:"#30295F",borderColor:"#7869E8"},agentChipText:{fontSize:9,fontWeight:"800",color:"#858BAA",letterSpacing:0.7},agentChipTextActive:{color:"#DAD4FF"},
   composer:{flexDirection:"row",alignItems:"flex-end",gap:10,padding:13,borderTopWidth:1,borderTopColor:"#252B46",backgroundColor:"#101428"},composerInput:{flex:1,maxHeight:120,minHeight:46,borderRadius:15,backgroundColor:"#1B2038",paddingHorizontal:14,paddingTop:13,paddingBottom:11,color:"#FFFFFF",fontSize:14},send:{width:46,height:46,borderRadius:15,backgroundColor:"#705BEE",alignItems:"center",justifyContent:"center"},sendText:{color:"#FFFFFF",fontSize:24,fontWeight:"800"}
 });
