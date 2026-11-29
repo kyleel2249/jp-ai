@@ -18,6 +18,12 @@
             "backgroundColor": "#090B18"
           }
         }
+      ],
+      [
+        "expo-secure-store",
+        {
+          "configureAndroidBackup": true
+        }
       ]
     ],
     "android": {
