@@ -110,7 +110,7 @@ test("market sessions and restored state validation fail closed",()=>{
  const cfg=validateConfig(),state=newState(cfg);state.balance=NaN;
  assert.throws(()=>new PaperEngine(free(),cfg,60,state),/Invalid persisted engine state/);
  const corrupt=newState(cfg);corrupt.candles=[[T0,100,99,100,100,1]];
- assert.throws(()=>new PaperEngine(free(),cfg,60,corrupt),/Candle/);
+ assert.throws(()=>new PaperEngine(free(),cfg,60,corrupt),/OHLCV/);
 });
 test("equity and trade ledger reconcile after a forced flatten",()=>{
  const e=opened(1,{leverage:5});
