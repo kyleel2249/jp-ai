@@ -30,6 +30,12 @@ The default preset targets Groq's OpenAI-compatible endpoint and a model listed 
 
 **Cost policy:** the gateway remains disabled by default. Do not enable paid Developer usage, attach a payment method, or upgrade. If the provider requires a payment method or offers only paid usage to your account, leave `AI_ENABLED=false`. Free-tier limits are not a dollar hard cap and may change; the app's per-user throttle is an additional safeguard, not a billing cap.
 
+## Connect the Android app to a deployed backend
+
+After a backend host and database have been independently provisioned without violating the $0 policy, add the public HTTPS API root as a GitHub Actions **repository variable** named `EXPO_PUBLIC_API_BASE_URL` (for example, `https://your-api.example`). Rebuild the APK. The Android workflow validates HTTPS and embeds this public endpoint; it does not embed the model provider key.
+
+The backend must separately receive `DATABASE_URL`, `FIREBASE_PROJECT_ID`, `AI_ENABLED`, `AI_API_KEY`, `AI_BASE_URL`, and `AI_MODEL` as private runtime environment variables. Do not put the model key in GitHub Actions variables or Android build configuration. No backend URL is currently deployed by this repository.
+
 ## API
 
 - `GET /api/v1/ai/status` — authenticated provider availability.
