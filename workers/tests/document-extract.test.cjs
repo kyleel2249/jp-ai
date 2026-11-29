@@ -41,8 +41,8 @@ test("rejects ZIP path traversal and encrypted archives",async()=>{
 test("extracts FlateDecode-compressed PDF text streams",async()=>{
  const zlib=require("node:zlib");
  const compressed=zlib.deflateSync(Buffer.from("BT (Compressed PDF text) Tj ET"));
- const prefix=Buffer.from("%PDF-1.5\\n1 0 obj\\n<< /Filter /FlateDecode >>\\nstream\\n");
- const suffix=Buffer.from("\\nendstream\\nendobj");
+ const prefix=Buffer.from("%PDF-1.5\n1 0 obj\n<< /Filter /FlateDecode >>\nstream\n");
+ const suffix=Buffer.from("\nendstream\nendobj");
  const bytes=new Uint8Array(Buffer.concat([prefix,compressed,suffix]));
  const result=await extractDocumentText("compressed.pdf","application/pdf",bytes);
  assert.match(result.text,/Compressed PDF text/);
