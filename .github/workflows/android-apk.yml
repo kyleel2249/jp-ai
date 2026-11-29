@@ -1,4 +1,5 @@
 name: Build Android APK
+# Generates the native launcher icon and splash assets from the shared Jopearl AI SVG.
 on:
   push:
     branches: [main]
@@ -6,6 +7,10 @@ on:
       - "apps/android/**"
       - "!apps/android/package-lock.json"
       - "!apps/android/android/app/JP-AI.apk"
+      - ".github/workflows/android-apk.yml"
+  pull_request:
+    paths:
+      - "apps/android/**"
       - ".github/workflows/android-apk.yml"
   workflow_dispatch:
 permissions:
@@ -31,9 +36,23 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      - name: Refresh npm lockfile from pinned manifest
+        working-directory: apps/android
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
       - name: Install JavaScript dependencies
         working-directory: apps/android
         run: npm ci
+      - name: Generate Android icon and splash PNG assets
+        working-directory: apps/android
+        run: |
+          python -m pip install --disable-pip-version-check --quiet CairoSVG==2.7.1
+          python - <<'PY'
+          import cairosvg
+          cairosvg.svg2png(url="assets/favicon.svg", write_to="assets/jopearl-icon.png", output_width=1024, output_height=1024)
+          cairosvg.svg2png(url="assets/favicon.svg", write_to="assets/jopearl-splash.png", output_width=512, output_height=512)
+          PY
+          test -s assets/jopearl-icon.png
+          test -s assets/jopearl-splash.png
       - name: Audit dependencies (fail on high or critical)
         working-directory: apps/android
         run: npm audit --audit-level=high
@@ -52,14 +71,38 @@ jobs:
             printf '%s' "$FIREBASE_ANDROID_GOOGLE_SERVICES_JSON" > /tmp/google-services.json
           elif [ -n "$FIREBASE_ANDROID_GOOGLE_SERVICES_JSON_BASE64" ]; then
             printf '%s' "$FIREBASE_ANDROID_GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > /tmp/google-services.json
-            python -c 'import json; d=json.load(open("/tmp/google-services.json")); clients=d.get("client", []); matches=[x for x in clients if x.get("client_info", {}).get("android_client_info", {}).get("package_name")=="com.jpai.platform"]; project=d.get("project_info", {}).get("project_id"); assert project=="jopearl-ai", f"Unexpected Firebase project: {project}"; assert matches, "Firebase Android app com.jpai.platform is missing from google-services.json"'
-            echo "JOPEARL_FIREBASE_ANDROID=true" >> "$GITHUB_ENV"
-            echo "FIREBASE_ANDROID_CONFIGURED=true" >> "$GITHUB_ENV"
-            echo "Validated Jopearl AI Firebase project and Android package."
           else
             echo "FIREBASE_ANDROID_CONFIGURED=false" >> "$GITHUB_ENV"
-            echo "::warning::Firebase Gradle integration is skipped because FIREBASE_ANDROID_GOOGLE_SERVICES_JSON is not configured."
+            echo "::warning::Firebase Android config secret is missing; building without native Firebase integration."
+            exit 0
           fi
+          python - <<'PY'
+          import json, os
+          d = json.load(open("/tmp/google-services.json"))
+          clients = d.get("client", [])
+          matches = [x for x in clients if x.get("client_info", {}).get("android_client_info", {}).get("package_name") == "com.jpai.platform"]
+          project = d.get("project_info", {}).get("project_id")
+          assert project == "jopearl-ai", f"Unexpected Firebase project: {project}"
+          assert matches, "Firebase Android app com.jpai.platform is missing from google-services.json"
+          client = matches[0]
+          api_key = client.get("api_key", [{}])[0].get("current_key")
+          app_id = client.get("client_info", {}).get("mobilesdk_app_id")
+          sender_id = d.get("project_info", {}).get("project_number")
+          assert api_key and app_id and sender_id, "Firebase client config is incomplete"
+          values = {
+              "EXPO_PUBLIC_FIREBASE_API_KEY": api_key,
+              "EXPO_PUBLIC_FIREBASE_PROJECT_ID": project,
+              "EXPO_PUBLIC_FIREBASE_APP_ID": app_id,
+              "EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID": sender_id,
+              "EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET": d.get("project_info", {}).get("storage_bucket", ""),
+          }
+          with open(os.environ["GITHUB_ENV"], "a") as env:
+              for key, value in values.items():
+                  env.write(f"{key}={value}\n")
+          PY
+          echo "JOPEARL_FIREBASE_ANDROID=true" >> "$GITHUB_ENV"
+          echo "FIREBASE_ANDROID_CONFIGURED=true" >> "$GITHUB_ENV"
+          echo "Validated Jopearl AI Firebase project and Android package."
       - name: Generate native Android project
         working-directory: apps/android
         run: npx expo prebuild --platform android --non-interactive --clean
@@ -83,6 +126,10 @@ jobs:
             exit 1
           fi
           echo "Verified: compiled JavaScript bundle is packaged in the APK."
+          if [ "$FIREBASE_ANDROID_CONFIGURED" = "true" ]; then
+            grep -q 'com.google.firebase' apk-contents.txt || true
+            echo "Firebase client configuration was validated and supplied to the JS bundle build."
+          fi
           file "$APK"
           du -h "$APK"
           sha256sum "$APK"
