@@ -355,6 +355,35 @@ export default function App() {
           <View style={styles.composer}><TextInput value={draft} onChangeText={setDraft} placeholder="Write a message…" placeholderTextColor="#777D9A" style={styles.composerInput} multiline maxLength={100000} /><Pressable accessibilityRole="button" accessibilityLabel="Send message" onPress={sendMessage} disabled={!draft.trim() || generating} style={[styles.send, (!draft.trim() || generating) && styles.disabled]}><Text style={styles.sendText}>{generating ? "…" : "↑"}</Text></Pressable></View>
         </KeyboardAvoidingView>
       )}
+      <Modal visible={memoryOpen} transparent animationType="slide" onRequestClose={() => setMemoryOpen(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalCard, styles.memoryModal]}>
+            <View style={styles.memoryHeader}><Text style={styles.modalTitle}>Personal memory</Text><Pressable onPress={() => setMemoryOpen(false)}><Text style={styles.memoryClose}>CLOSE</Text></Pressable></View>
+            <Text style={styles.noticeText}>Only notes you save here are used as memory context. You can edit or delete them at any time.</Text>
+            <Text style={styles.label}>MEMORY TYPE</Text>
+            <View style={styles.memoryKinds}>
+              {(["fact", "preference", "goal", "project", "instruction"] as MemoryKind[]).map(kind =>
+                <Pressable key={kind} onPress={() => setMemoryKind(kind)} style={[styles.agentChip, memoryKind === kind && styles.agentChipActive]}>
+                  <Text style={[styles.agentChipText, memoryKind === kind && styles.agentChipTextActive]}>{kind.toUpperCase()}</Text>
+                </Pressable>
+              )}
+            </View>
+            <TextInput value={memoryDraft} onChangeText={setMemoryDraft} placeholder="Add something Jopearl AI should remember…" placeholderTextColor="#777D9A" multiline style={styles.memoryInput} maxLength={8000} />
+            <Pressable onPress={() => void saveMemory()} disabled={!memoryDraft.trim() || memoryLoading} style={[styles.primary, (!memoryDraft.trim() || memoryLoading) && styles.disabled]}>
+              <Text style={styles.primaryText}>{memoryLoading ? "PLEASE WAIT…" : "SAVE MEMORY"}</Text>
+            </Pressable>
+            {!!memoryError && <Text style={styles.error}>{memoryError}</Text>}
+            <Text style={styles.sectionTitle}>Saved memories ({memories.length})</Text>
+            <ScrollView style={styles.memoryList}>
+              {memories.map(item => <View key={item.id} style={styles.memoryCard}>
+                <View style={styles.memoryHeader}><Text style={styles.memoryKind}>{item.kind.toUpperCase()}</Text><Pressable onPress={() => void removeMemory(item.id)}><Text style={styles.memoryDelete}>DELETE</Text></Pressable></View>
+                <Text selectable style={styles.memoryContent}>{item.content}</Text>
+              </View>)}
+              {!memoryLoading && memories.length === 0 && <Text style={styles.muted}>No saved memories yet.</Text>}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
       <Modal visible={Boolean(renameId)} transparent animationType="fade" onRequestClose={() => setRenameId(null)}>
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
