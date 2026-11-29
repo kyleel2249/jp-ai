@@ -1,6 +1,7 @@
 import {DEFAULT_CONFIG,makeInstrument,newState,PaperEngine,parseCandle,validateConfig,type AssetClass,type BotConfig} from "./engine";
 
-type Env={DB:D1Database};\nclass InputError extends Error {}
+type Env={DB:D1Database};
+class InputError extends Error {}
 type User={sub:string;email?:string};
 const INTERVALS:Record<string,number>={"1m":60,"3m":180,"5m":300,"15m":900};
 const ASSETS=["forex","crypto","stock","index","perpetual"];
@@ -129,7 +130,8 @@ export async function handlePaperApi(request:Request,env:Env,user:User,headers:H
   const message=e instanceof Error?e.message:"";
   if(message==="body_too_large")return response(413,{detail:"Request body too large"},headers);
   if(e instanceof SyntaxError)return response(400,{detail:"Invalid JSON"},headers);
-  if(e instanceof InputError)return response(422,{detail:e.message},headers);\n  return response(500,{detail:"Internal server error"},headers);
+  if(e instanceof InputError)return response(422,{detail:e.message},headers);
+  return response(500,{detail:"Internal server error"},headers);
  }
 }
 async function bodyJson(request:Request):Promise<any>{
