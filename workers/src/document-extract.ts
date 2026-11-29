@@ -26,7 +26,7 @@ async function unzip(bytes:Uint8Array):Promise<Map<string,Uint8Array>>{
   if(flags&1)throw new Error("encrypted_office_archive");
   if(uncompressed>MAX_ENTRY_BYTES||compressed>bytes.length||total+uncompressed>MAX_TOTAL_BYTES)throw new Error("document_archive_limit");
   const name=decoder.decode(bytes.slice(offset+46,offset+46+nameLength));
-  if(name.startsWith("/")||name.split("/").includes(".."))throw new Error("unsafe_archive_path");
+  const normalizedName=name.replace(/\\/g,"/");if(normalizedName.startsWith("/")||/^[a-z]:/i.test(normalizedName)||normalizedName.split("/").includes(".."))throw new Error("unsafe_archive_path");
   if(localOffset+30>bytes.length||view.getUint32(localOffset,true)!==0x04034b50)throw new Error("invalid_office_archive");
   const localName=view.getUint16(localOffset+26,true),localExtra=view.getUint16(localOffset+28,true),dataStart=localOffset+30+localName+localExtra,dataEnd=dataStart+compressed;
   if(dataEnd>bytes.length)throw new Error("invalid_office_archive");
