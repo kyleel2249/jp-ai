@@ -3,7 +3,7 @@ import {
   ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable,
   SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TextInput, View,
 } from "react-native";
-import { onAuthStateChanged, signIn, signUp, resetPassword, logOut, type SessionUser } from "./src/auth";
+import { onAuthStateChanged, signIn, signUp, resetPassword, logOut, firebaseConfigured, type SessionUser } from "./src/auth";
 import { listRemoteConversations, getRemoteConversation, createRemoteConversation, appendRemoteMessage, deleteRemoteConversation } from "./src/api";
 import { loadConversations, saveConversations, type LocalConversation, type LocalMessage } from "./src/storage";
 
@@ -13,6 +13,7 @@ const newId = () => `local-${Date.now()}-${Math.random().toString(36).slice(2, 8
 export default function App() {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [storageReady, setStorageReady] = useState(false);
   const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -32,12 +33,14 @@ export default function App() {
   }), []);
 
   useEffect(() => {
-    if (!user) { setConversations([]); setActiveId(null); return; }
+    if (!user) { setConversations([]); setActiveId(null); setStorageReady(false); return; }
+    setStorageReady(false);
     let alive = true;
     (async () => {
       const local = await loadConversations(user.uid);
       if (!alive) return;
       setConversations(local);
+      setStorageReady(true);
       try {
         const remote = await listRemoteConversations(await user.getIdToken());
         if (!alive || !remote) return;
@@ -51,8 +54,8 @@ export default function App() {
   }, [user]);
 
   useEffect(() => {
-    if (user) void saveConversations(user.uid, conversations);
-  }, [user, conversations]);
+    if (user && storageReady) void saveConversations(user.uid, conversations);
+  }, [user, conversations, storageReady]);
 
   const submitAuth = async () => {
     setError("");
