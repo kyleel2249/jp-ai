@@ -125,7 +125,7 @@ def _parse_provider_response(provider: str, data: dict) -> tuple[str, dict]:
 
 
 async def _complete(messages: list[dict[str, str]], db: AsyncSession | None = None,
-                   user_id: str | None = None) -> tuple[str, str, dict, str]:
+                   user_id: str | None = None, preferred_provider: str | None = None) -> tuple[str, str, dict, str]:
     """Try the user's enabled key pool in default-first order, then server fallback.
 
     Keys are decrypted only in process memory, never logged or returned. A failed key
@@ -150,10 +150,12 @@ async def _complete(messages: list[dict[str, str]], db: AsyncSession | None = No
     if settings.ai_api_key and settings.ai_model:
         candidates.append({"provider": settings.ai_provider, "key": settings.ai_api_key,
                            "model": settings.ai_model, "base_url": settings.ai_base_url, "row": None})
+    if preferred_provider:
+        candidates = [item for item in candidates if item["provider"] == preferred_provider]
     if not settings.ai_enabled or not candidates:
         raise HTTPException(status_code=503, detail={
             "code": "AI_PROVIDER_UNAVAILABLE",
-            "message": "No enabled AI provider key is configured. Add a provider key or configure the server.",
+            "message": "No enabled AI provider key is configured for this model route. Add a provider key or configure the server.",
         })
     last_status = 0
     for candidate in candidates:
