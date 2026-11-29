@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     ai_enabled: bool = False
     ai_provider: str = "groq"
     ai_api_key: str = ""
+    # Base64-encoded 32-byte AES-256 key. Required to store user-supplied provider keys.
+    ai_credential_encryption_key: str = ""
     ai_base_url: str = "https://api.groq.com/openai/v1"
     ai_model: str = "openai/gpt-oss-20b"
     ai_max_output_tokens: int = Field(default=1200, ge=64, le=8192)
