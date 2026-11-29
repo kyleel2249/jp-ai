@@ -5,3 +5,5 @@ test("UGC planner returns vertical short-form scenes and timed subtitles without
 test("usage reports unlimited app quotas and UTC reset",async()=>{const r=await handleMediaApi(new Request("https://x/api/v1/media/quota"),{DB:db()},{sub:"u"},new Headers());const x=await r.json();assert.equal(x.limits.images_per_user,"unlimited");
  assert.equal(x.remaining,null);assert.equal(x.reset,"00:00 UTC");});
 test("invalid image prompt rejected before inference",async()=>{const r=await handleMediaApi(new Request("https://x/api/v1/media/generate/image",{method:"POST",body:JSON.stringify({prompt:"bad"})}),{DB:db(),AI:{run:async()=>{throw Error("unexpected")}}},{sub:"u"},new Headers());assert.equal(r.status,422);});
+
+test("media generation has no artificial daily caps and uses active image-edit model",()=>{const fs=require("node:fs"),source=fs.readFileSync(require.resolve("../.test-dist/media.js"),"utf8");assert.doesNotMatch(source,/user_daily_quota|global_daily_quota/);assert.match(source,/@cf\\/black-forest-labs\\/flux-2-klein-4b/);assert.doesNotMatch(source,/@cf\\/runwayml\\/stable-diffusion-v1-5-img2img/);assert.match(source,/"9:16":\\[576,1024\\]/);});

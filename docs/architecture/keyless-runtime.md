@@ -46,9 +46,9 @@ When a conversation reaches 12 messages and has at least 12 new messages since t
 The Worker exposes a bounded arithmetic expression evaluator with no eval, shell, filesystem, network or arbitrary code execution. A secure general-purpose Python/Node sandbox requires a separately isolated execution environment; the standard Workers request isolate is not a safe substitute.
 
 ## Media quota change
-The former fixed daily limits (3 images per user, 600 narration characters per user, and global daily caps) have been removed. Usage is still counted per user and globally. FLUX.1 Schnell output dimensions were increased to 1024px. Media history and library queries no longer impose the former 50/100 item caps.
+The former fixed daily limits (3 images per user, 600 narration characters per user, and global daily caps) have been removed. Usage is still counted per user and globally. The former fixed daily caps are removed. Square text-to-image uses FLUX.1 Schnell; portrait/landscape and image editing use the current FLUX.2 Klein 4B model with 1024px-class output. Source photos are resized on-device to fit the model's reference-image constraint. The previously used Stable Diffusion img2img model has been replaced because Cloudflare deprecated it. Media history and library queries no longer impose the former 50/100 item caps.
 
-This does not remove Cloudflare's actual Workers AI allocation, model limits, Workers request/CPU/memory limits, R2 storage limits or any applicable billing. Image generation and Aura-2 speech are Cloudflare-hosted services and may be metered.
+This does not remove Cloudflare's actual Workers AI allocation, model limits, Workers request/CPU/memory limits, R2 storage limits or any applicable billing. The third-party LTX-2.3 Fast video model is available through Cloudflare at $0.03 per second for 720p; it is not enabled by default because the user prefers a free-tier deployment. Image generation and Aura-2 speech are Cloudflare-hosted services and may be metered.
 
 ## Still not delivered
 - Full browser automation/computer use.
