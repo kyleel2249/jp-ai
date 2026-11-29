@@ -103,7 +103,8 @@ export async function handlePaperApi(request:Request,env:Env,user:User,headers:H
   }
   if(!action&&method==="DELETE") {
    if(row.status==="running")return response(409,{detail:"Stop the bot before deleting it"},headers);
-   await db.prepare("DELETE FROM paper_bots WHERE id=? AND user_id=? AND revision=?").bind(id,uid,row.revision).run();
+   const deleted=await db.prepare("DELETE FROM paper_bots WHERE id=? AND user_id=? AND revision=?").bind(id,uid,row.revision).run();
+   if(deleted.meta.changes!==1)return response(409,{detail:"Bot changed concurrently; reload and retry"},headers);
    return new Response(null,{status:204,headers});
   }
   if(action==="candles"&&method==="POST"){
