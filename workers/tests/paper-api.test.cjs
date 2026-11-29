@@ -13,6 +13,7 @@ class FakeD1 {
  prepare(sql){return new Statement(this,sql);}
  async batch(statements){const results=[];for(const s of statements)results.push(await this.run(s.sql,s.args));return results;}
  async first(sql,a){
+  if(sql.includes("COUNT(*) AS count FROM paper_bots"))return {count:this.bots.filter(x=>x.user_id===a[0]).length};
   if(sql.includes("FROM paper_bots WHERE id=? AND user_id=?"))return this.bots.find(x=>x.id===a[0]&&x.user_id===a[1])??null;
   if(sql.includes("FROM paper_idempotency"))return this.keys.find(x=>x.user_id===a[0]&&x.idempotency_key===a[1])??null;
   if(sql.includes("FROM paper_batches"))return this.batches.find(x=>x.bot_id===a[0]&&x.batch_id===a[1])??null;
@@ -31,13 +32,13 @@ class FakeD1 {
    this.keys.push({user_id:a[0],idempotency_key:a[1],request_hash:a[2],response_json:a[3],created_at:a[4]});return {meta:{changes:1}};
   }
   if(sql.startsWith("UPDATE paper_bots")){
-   const row=this.bots.find(x=>x.id===a[2]&&x.user_id===a[3]&&x.revision===a[4]);if(!row)return {meta:{changes:0}};
+   const row=this.bots.find(x=>x.id===a[3]&&x.user_id===a[4]&&x.revision===a[5]);if(!row)return {meta:{changes:0}};
    if(sql.includes("status='running'"))row.status="running";
    if(sql.includes("status='stopped'"))row.status="stopped";
-   row.state_json=a[0];row.revision++;row.last_checked_at=a[1];row.last_error=null;return {meta:{changes:1}};
+   row.state_json=a[0];row.revision++;row.last_checked_at=a[1];row.mutation_id=a[2];row.last_error=null;return {meta:{changes:1}};
   }
   if(sql.startsWith("INSERT INTO paper_trades")){
-   const row=this.bots.find(x=>x.id===a[5]&&x.revision===a[6]);if(!row)return {meta:{changes:0}};
+   const row=this.bots.find(x=>x.id===a[5]&&x.revision===a[6]&&x.mutation_id===a[7]);if(!row)return {meta:{changes:0}};
    this.trades.push({id:a[0],bot_id:a[1],user_id:a[2],closed_at:a[3],data_json:a[4]});return {meta:{changes:1}};
   }
   if(sql.startsWith("INSERT INTO paper_batches")){
