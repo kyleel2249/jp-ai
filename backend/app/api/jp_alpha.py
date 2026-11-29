@@ -283,7 +283,8 @@ async def run_jp_alpha(payload: JPAlphaRequest, request: Request,
              "chain-of-thought, invent research, or claim external actions. Where appropriate finish with "
              "Verification, Risks and Next steps." + memory_context},
             {"role": "user", "content": "USER TASK:\n" + payload.task + "\n\nSPECIALIST FINDINGS:\n" +
-             "\n\n".join(f"{r['name']} ({r['provider']}/{r['model']}):\n{r['content']}" for r in reports)},
+             "\n\n".join(f"{r['name']} ({r['provider']}/{r['model']}):\n{r['content']}" for r in reports) +
+             ("\n\nUnavailable specialists: " + ", ".join(r["id"] for r in specialist_failures) if specialist_failures else "")},
         ]
         final_error: HTTPException | None = None
         final = ""
