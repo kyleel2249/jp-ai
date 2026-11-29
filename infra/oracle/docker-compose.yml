@@ -1,6 +1,6 @@
 services:
   media-renderer:
-    image: ghcr.io/kyleel2249/jopearl-media-renderer:latest
+    image: ghcr.io/kyleel2249/jp-ai-media-renderer:latest
     restart: unless-stopped
     env_file: .env
     ports:
