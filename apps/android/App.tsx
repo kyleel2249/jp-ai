@@ -798,7 +798,7 @@ export default function App() {
             <Text style={styles.modalTitle}>Ask Jopearl about this image</Text>
             <Text style={styles.noticeText}>{visionFile?.filename}</Text>
             <TextInput value={visionPrompt} onChangeText={setVisionPrompt} placeholder="Ask a question about the image" placeholderTextColor="#777D9A" multiline style={[styles.field,{height:92,paddingTop:12,textAlignVertical:"top"}]} />
-            <Pressable onPress={() => void runImageOcr()} disabled={ocrLoading} style={[styles.secondary,ocrLoading&&styles.disabled]}><Text style={styles.secondaryText}>{ocrLoading?"Reading text…":"Extract text (OCR)"}</Text></Pressable>
+            <Pressable onPress={() => void runImageOcr()} disabled={ocrLoading} style={[styles.primary,ocrLoading&&styles.disabled]}><Text style={styles.primaryText}>{ocrLoading?"Reading text…":"Extract text (OCR)"}</Text></Pressable>
             {ocrLoading && <ActivityIndicator color="#9B8CFF" />}
             {!!ocrText && <ScrollView style={{maxHeight:180}}><Text style={styles.noticeText}>{ocrText}</Text></ScrollView>}
             <Pressable onPress={() => void askAboutImage()} disabled={!visionPrompt.trim() || visionLoading} style={[styles.primary,(!visionPrompt.trim()||visionLoading)&&styles.disabled]}><Text style={styles.primaryText}>{visionLoading?"Analysing image…":"Ask image question"}</Text></Pressable>
