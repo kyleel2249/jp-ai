@@ -2,8 +2,9 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
+from sqlalchemy import desc, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -65,6 +66,34 @@ async def list_agents(_: CurrentUser) -> dict:
         for key, value in AGENTS.items()
     ]}
 
+
+@router.get("/executions")
+async def list_executions(user: CurrentUser, db: Database,
+                          limit: int = Query(default=30, ge=1, le=100)) -> dict:
+    rows = (await db.execute(
+        select(AgentExecution).where(AgentExecution.user_id == user["uid"])
+        .order_by(desc(AgentExecution.created_at)).limit(limit)
+    )).scalars().all()
+    return {"items": [
+        {"id": str(row.id), "agent": row.agent_name, "status": row.status,
+         "error_code": row.error_code, "created_at": row.created_at,
+         "started_at": row.started_at, "finished_at": row.finished_at,
+         "result": row.result_json}
+        for row in rows
+    ]}
+
+
+@router.get("/executions/{execution_id}")
+async def get_execution(execution_id: UUID, user: CurrentUser, db: Database) -> dict:
+    row = (await db.execute(select(AgentExecution).where(
+        AgentExecution.id == execution_id, AgentExecution.user_id == user["uid"]
+    ))).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Agent execution not found")
+    return {"id": str(row.id), "agent": row.agent_name, "status": row.status,
+            "error_code": row.error_code, "input": row.input_json,
+            "result": row.result_json, "created_at": row.created_at,
+            "started_at": row.started_at, "finished_at": row.finished_at}
 
 @router.post("/dispatch")
 async def dispatch(payload: AgentDispatch, user: CurrentUser, db: Database) -> dict:
