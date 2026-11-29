@@ -24,6 +24,7 @@ from app.trading.config import LIMITS, BotConfig
 from app.trading.engine import new_state, parse_candle
 from app.trading.feed import SUPPORTED, FeedError, fetch_candles
 from app.trading.markets import ASSET_CLASSES, INTERVALS, PRESETS, instrument
+from app.trading.pro_indicators import analyze as analyze_pro_indicators
 from app.trading.service import engine_for, save
 from app.trading.strategies import STRATEGIES, WARMUP
 
@@ -59,6 +60,11 @@ class BacktestRequest(Market):
     candles: list[Candle] | None = Field(default=None, max_length=5000)
     limit: int = Field(default=1000, ge=200, le=1000)
     walk_forward: bool = False
+
+
+class IndicatorRequest(Market):
+    candles: list[Candle] | None = Field(default=None, min_length=60, max_length=1000)
+    risk_pct: float = Field(default=0.5, gt=0, le=2)
 
 
 def _validate(market: Market):
@@ -280,3 +286,24 @@ async def run_backtest(payload: BacktestRequest, user: Writer) -> dict:
     return {**result, "data": {"source": source, "candles": len(candles),
                                "from": candles[0][0], "to": candles[-1][0]},
             "costs": inst.to_dict()}
+
+
+@router.post("/indicators/analyze")
+async def analyze_indicators(payload: IndicatorRequest, user: Writer) -> dict:
+    """Explainable Pro Trader and Pro Scalper analysis from completed candles only."""
+    inst, _ = _validate(payload)
+    if payload.candles is not None:
+        candles, source = _candles(payload.candles), "supplied"
+    else:
+        try:
+            candles = await fetch_candles(inst.asset_class, inst.symbol, payload.interval, 300)
+        except FeedError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        source = "binance"
+    try:
+        result = await asyncio.to_thread(analyze_pro_indicators, candles, payload.risk_pct)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {**result, "market": {"symbol": inst.symbol, "asset_class": inst.asset_class,
+                                  "interval": payload.interval, "source": source,
+                                  "candles": len(candles)}}
