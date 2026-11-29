@@ -18,6 +18,7 @@ After the VM exists, add these repository Actions secrets:
 - `OCI_HOST`: VM public IPv4 address or DNS name.
 - `OCI_USER`: default Ubuntu image user (commonly `ubuntu`).
 - `OCI_SSH_PRIVATE_KEY`: private key matching the VM's authorized public key.
+- `OCI_SSH_KNOWN_HOSTS`: verified `known_hosts` entry for the VM; obtain the host key fingerprint from a trusted OCI console path and verify it before storing this value.
 - `OCI_GHCR_TOKEN`: GitHub PAT with `read:packages` to pull the renderer image.
 - `OCI_RENDERER_ENV`: complete newline-separated environment file containing `RENDERER_DOMAIN`, `BROWSER_DOMAIN`, `RENDERER_BEARER_TOKEN`, `BROWSER_BEARER_TOKEN`, `BROWSER_ALLOWED_HOSTS`, `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, and `R2_SECRET_ACCESS_KEY`.
 - `RENDERER_DOMAIN` and `BROWSER_DOMAIN`: separate DNS names pointing to the OCI VM; create both DNS A records before deployment.
