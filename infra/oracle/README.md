@@ -19,7 +19,7 @@ After the VM exists, add these repository Actions secrets:
 - `OCI_USER`: default Ubuntu image user (commonly `ubuntu`).
 - `OCI_SSH_PRIVATE_KEY`: private key matching the VM's authorized public key.
 - `OCI_GHCR_TOKEN`: GitHub PAT with `read:packages` to pull the renderer image.
-- `OCI_RENDERER_ENV`: complete newline-separated environment file containing `RENDERER_DOMAIN`, `RENDERER_BEARER_TOKEN`, `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and `ALLOWED_SOURCE_HOSTS`.
-- `RENDERER_DOMAIN`: DNS name pointing to the OCI VM; create the DNS A record before deployment.
+- `OCI_RENDERER_ENV`: complete newline-separated environment file containing `RENDERER_DOMAIN`, `BROWSER_DOMAIN`, `RENDERER_BEARER_TOKEN`, `BROWSER_BEARER_TOKEN`, `BROWSER_ALLOWED_HOSTS`, `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, and `R2_SECRET_ACCESS_KEY`.
+- `RENDERER_DOMAIN` and `BROWSER_DOMAIN`: separate DNS names pointing to the OCI VM; create both DNS A records before deployment.
 
 Run **Actions → Deploy Jopearl renderer to Oracle Cloud VM → Run workflow**. The job copies Compose/Caddy configuration, installs the secret env file, pulls the image, starts the services and verifies HTTPS health. After that, set Cloudflare Worker vars `MEDIA_RENDER_SECONDARY_URL=https://<RENDERER_DOMAIN>` and `MEDIA_VIDEO_ENABLED=true`, and secret `MEDIA_RENDER_TOKEN` to the same bearer token. Keep video rendering disabled until the HTTPS health check, authenticated render, private R2 download and failover test all pass. OCR routing is available independently once the renderer URL and token are configured.
