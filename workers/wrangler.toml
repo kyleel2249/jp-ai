@@ -4,7 +4,7 @@ compatibility_date = "2026-11-29"
 workers_dev = true
 
 [vars]
-# Firebase project ID; distinct from the Android package ID com.jpai.platform.
+# Firebase project ID; distinct from Android package ID com.jpai.platform.
 FIREBASE_PROJECT_ID = "jopearl-ai"
 # ALLOWED_ORIGINS is a comma-separated list; leave empty for non-browser clients.
 ALLOWED_ORIGINS = ""
@@ -15,3 +15,7 @@ binding = "DB"
 database_name = "jopearl-ai"
 database_id = "REPLACE_WITH_CLOUDFLARE_D1_DATABASE_ID"
 migrations_dir = "migrations"
+
+[[kv_namespaces]]
+binding = "KV_BINDING"
+id = "f32bd050d3624444aa67a113b9e2d5a7"

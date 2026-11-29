@@ -80,3 +80,11 @@ No Cloudflare account, D1 database ID, API token or deployment has been supplied
 The Worker workflow performs Node 22 dependency installation, local application of all D1 migrations, Wrangler type generation, TypeScript validation and Node tests covering engine risk controls, state integrity/resumption, market sessions, backtesting, indicators, Firebase token verification, owner isolation, warm-up, batch idempotency, concurrent writes and kill-switch behaviour.
 
 The Android workflow performs dependency audit, Expo compatibility check, TypeScript validation, logic tests, Android bundle export and release APK build.
+
+
+## Order-book and order-flow analysis (advisory)
+- Authenticated `GET /api/v1/orderbook/analyze?symbol=BTCUSDT` fetches public Binance USD-M futures depth, aggregate trades and closed 1m/5m/15m candles on demand.
+- Computes top-20-level bid/ask notional imbalance, unusually large displayed liquidity walls, aggressor-side volume delta, absorption proxy, directional rejection proxy and multi-timeframe EMA trend alignment.
+- Authenticated `GET /api/v1/orderbook/latest?symbol=BTCUSDT` returns the user's last cached snapshot from the configured KV namespace.
+- Analysis is advisory only. It does not place orders or mutate the paper engine. A qualified direction is not an entry instruction; any future integration must route signals through the deterministic PaperEngine risk gates. Absorption/rejection are explicitly heuristic and displayed walls can be cancelled/spoofed.
+- KV namespace binding: `KV_BINDING`. The namespace ID is provisioned separately in Cloudflare and must exist in the same account as the Worker.

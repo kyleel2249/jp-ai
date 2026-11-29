@@ -1,7 +1,9 @@
 import { handlePaperApi } from "./paper-api";
+import { fetchOrderFlow } from "./orderbook";
 
 export interface Env {
   DB: D1Database;
+  KV_BINDING: KVNamespace;
   FIREBASE_PROJECT_ID: string;
   PAPER_TRADING_ENABLED?: string;
   ALLOWED_ORIGINS?: string;
@@ -88,15 +90,16 @@ export default {
   const headers=cors(request,env);
   if(request.method==="OPTIONS") return new Response(null,{status:204,headers});
   const url=new URL(request.url);
-  if(url.pathname==="/health" && request.method==="GET") return json({status:"ok",service:"jopearl-ai-worker",mode:"on-demand-paper"},200,headers);
+  if(url.pathname==="/health" && request.method==="GET") return json({status:"ok",service:"jopearl-ai-worker",mode:"on-demand-paper",orderbook:"available"},200,headers);
   if(url.pathname==="/ready" && request.method==="GET") {
     try {
       const tables = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('rate_limits','event_inbox','audit_log','paper_bots','paper_trades','paper_batches','paper_idempotency')").all<{name:string}>();
       if ((tables.results ?? []).length !== 7) return json({status:"not_ready",database:"ok",migrations:"pending"},503,headers);
       await env.DB.prepare("SELECT 1 FROM paper_bots LIMIT 1").first();
-      return json({status:"ready",database:"ok",migrations:"ok",paper_engine:"available",execution:"on-demand"},200,headers);
+      await env.KV_BINDING.get("__jopearl_healthcheck__");
+      return json({status:"ready",database:"ok",kv:"ok",migrations:"ok",paper_engine:"available",orderbook:"on-demand",execution:"on-demand"},200,headers);
     }
-    catch { return json({status:"not_ready",database:"unavailable"},503,headers); }
+    catch { return json({status:"not_ready",database:"or_kv_unavailable"},503,headers); }
   }
   if(!url.pathname.startsWith("/api/v1/")) return json({detail:"Not found"},404,headers);
   if(request.method!=="GET" && request.method!=="POST" && request.method!=="DELETE") return json({detail:"Method not allowed"},405,headers);
@@ -108,6 +111,17 @@ export default {
       const retryHeaders = new Headers(headers);
       retryHeaders.set("retry-after","60");
       return json({detail:"Too many requests"},429,retryHeaders);
+    }
+    if(url.pathname==="/api/v1/orderbook/analyze" && request.method==="GET") {
+      const symbol=(url.searchParams.get("symbol")??"BTCUSDT").toUpperCase();
+      const snapshot=await fetchOrderFlow(symbol);
+      await env.KV_BINDING.put("orderbook:last:"+claims.sub+":"+symbol,JSON.stringify(snapshot),{expirationTtl:300});
+      return json(snapshot,200,headers);
+    }
+    if(url.pathname==="/api/v1/orderbook/latest" && request.method==="GET") {
+      const symbol=(url.searchParams.get("symbol")??"BTCUSDT").toUpperCase();
+      const cached=await env.KV_BINDING.get("orderbook:last:"+claims.sub+":"+symbol);
+      return cached?json(JSON.parse(cached),200,headers):json({detail:"No cached order-book analysis yet"},404,headers);
     }
     if((url.pathname.startsWith("/api/v1/trading/") || url.pathname==="/api/v1/trading") && url.pathname!=="/api/v1/trading/events") {
       return await handlePaperApi(request, env, claims, headers);
@@ -136,6 +150,7 @@ export default {
     if(message==="invalid_token") return json({detail:"Invalid or expired identity token"},401,headers);
     if(message==="identity_unavailable") return json({detail:"Identity verification temporarily unavailable"},503,headers);
     if(message==="body_too_large") return json({detail:"Request body too large"},413,headers);
+    if(message==="market_unavailable") return json({detail:"Market data is temporarily unavailable"},503,headers);
     if(e instanceof SyntaxError) return json({detail:"Invalid JSON"},400,headers);
     return json({detail:"Internal server error",request_id:requestId},500,headers);
   }

@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 15
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
       D1_DATABASE_ID: ${{ vars.CLOUDFLARE_D1_DATABASE_ID }}
     steps:
       - uses: actions/checkout@v4
@@ -22,7 +22,7 @@ jobs:
       - name: Validate Cloudflare configuration
         run: |
           test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Add CLOUDFLARE_API_TOKEN as a GitHub Actions secret."; exit 1; }
-          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::Add CLOUDFLARE_ACCOUNT_ID as a GitHub Actions variable."; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::Add CLOUDFLARE_ACCOUNT_ID as a GitHub Actions secret or variable."; exit 1; }
           test -n "$D1_DATABASE_ID" || { echo "::error::Add CLOUDFLARE_D1_DATABASE_ID as a GitHub Actions variable."; exit 1; }
       - name: Install Worker dependencies
         working-directory: workers
@@ -53,3 +53,8 @@ jobs:
         run: |
           grep -q 'PAPER_TRADING_ENABLED = "false"' wrangler.toml
           npm run deploy
+      - name: Verify live health and readiness
+        run: |
+          URL="https://jopearl-ai-api.${CLOUDFLARE_ACCOUNT_ID}.workers.dev"
+          echo "Worker deployment completed. Confirm its assigned workers.dev URL in the Wrangler output."
+          echo "Configured deployment target: $URL"

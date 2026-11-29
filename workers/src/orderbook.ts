@@ -1,0 +1,73 @@
+export type DepthLevel = [string, string];
+export type AggTrade = { p: string; q: string; m: boolean; T?: number };
+export type CandleRow = [number,string,string,string,string,string,number];
+export type OrderFlowSnapshot = {
+  symbol: string; observed_at: number; source: string;
+  imbalance: { bid_notional: number; ask_notional: number; ratio: number; score: number };
+  liquidity_walls: { side: "bid"|"ask"; price: number; notional: number; multiple_of_median: number }[];
+  volume_delta: { buy_initiated: number; sell_initiated: number; delta: number; delta_pct: number };
+  absorption: { side: "buy"|"sell"|null; strength: number; explanation: string };
+  rejection: { side: "bullish"|"bearish"|null; detected: boolean; explanation: string };
+  trend: { intervals: Record<string,"bullish"|"bearish"|"neutral">; aligned: "bullish"|"bearish"|"mixed"|"neutral" };
+  signal: { side: "long"|"short"|"none"; confidence: number; qualified: boolean; reasons: string[] };
+  risk: { engine_required: true; risk_per_trade_pct: number; max_daily_loss_pct: number; max_drawdown_pct: number; execution: "disabled"; note: string };
+};
+const num = (v: unknown) => { const n=Number(v); if(!Number.isFinite(n)||n<0) throw new Error("Invalid exchange market data"); return n; };
+const clamp=(n:number,lo:number,hi:number)=>Math.max(lo,Math.min(hi,n));
+async function getJson(url:string):Promise<any>{
+  let r:Response; try { r=await fetch(url,{headers:{"accept":"application/json"},cf:{cacheTtl:0}} as RequestInit); }
+  catch { throw new Error("market_unavailable"); }
+  if(!r.ok) throw new Error("market_unavailable");
+  return r.json();
+}
+function trend(rows:CandleRow[]):"bullish"|"bearish"|"neutral"{
+  const c=rows.map(r=>num(r[4])); if(c.length<30)return "neutral";
+  const ema=(n:number)=>{let v=c[0],a=2/(n+1);for(const x of c.slice(1))v+=a*(x-v);return v;};
+  const fast=ema(9),slow=ema(21),last=c.at(-1)!;
+  return fast>slow&&last>slow?"bullish":fast<slow&&last<slow?"bearish":"neutral";
+}
+export function analyzeOrderFlow(symbol:string, depth:any, trades:any[], candles:Record<string,CandleRow[]>):OrderFlowSnapshot {
+  const bids=(depth.bids as DepthLevel[]).slice(0,20).map(([p,q])=>({price:num(p),qty:num(q)}));
+  const asks=(depth.asks as DepthLevel[]).slice(0,20).map(([p,q])=>({price:num(p),qty:num(q)}));
+  if(!bids.length||!asks.length||!trades.length)throw new Error("Insufficient order-book or trade data");
+  const bidN=bids.reduce((s,x)=>s+x.price*x.qty,0),askN=asks.reduce((s,x)=>s+x.price*x.qty,0);
+  const ratio=askN>0?bidN/askN:0,score=(bidN+askN)>0?(bidN-askN)/(bidN+askN):0;
+  const walls:{side:"bid"|"ask";price:number;notional:number;multiple_of_median:number}[]=[];
+  for(const [side,levels] of [["bid",bids],["ask",asks]] as const){
+    const values=levels.map(x=>x.price*x.qty).sort((a,b)=>a-b),median=values[Math.floor(values.length/2)]||0;
+    for(const x of levels){const n=x.price*x.qty,m=median>0?n/median:0;if(m>=4)walls.push({side,price:x.price,notional:n,multiple_of_median:Number(m.toFixed(2))});}
+  }
+  let buy=0,sell=0,upMove=0,downMove=0,upQty=0,downQty=0;
+  const parsed=trades.map(t=>({p:num(t.p),q:num(t.q),buyerMaker:t.m===true}));
+  const mid=(bids[0].price+asks[0].price)/2;
+  for(const t of parsed){if(t.buyerMaker){sell+=t.q;downQty+=t.q;downMove+=Math.abs(t.p-mid)*t.q;}else{buy+=t.q;upQty+=t.q;upMove+=Math.abs(t.p-mid)*t.q;}}
+  const total=buy+sell,delta=buy-sell,deltaPct=total?delta/total*100:0;
+  const buyAbsorb=sell>buy*1.35&&downQty>0&&downMove/downQty<mid*.0008;
+  const sellAbsorb=buy>sell*1.35&&upQty>0&&upMove/upQty<mid*.0008;
+  const absorption=buyAbsorb?{side:"buy" as const,strength:clamp((sell/Math.max(buy,1e-12)-1)/1.5,0,1),explanation:"Aggressive selling is comparatively strong while traded prices remain near the midpoint; this is an absorption proxy, not proof of hidden orders."}:sellAbsorb?{side:"sell" as const,strength:clamp((buy/Math.max(sell,1e-12)-1)/1.5,0,1),explanation:"Aggressive buying is comparatively strong while traded prices remain near the midpoint; this is an absorption proxy, not proof of hidden orders."}:{side:null,strength:0,explanation:"No clear absorption pattern in the sampled trades."};
+  const last=parsed.at(-1)!,first=parsed[0]!,bullReject=last.p>first.p&&deltaPct>12,bearReject=last.p<first.p&&deltaPct< -12;
+  const rejection={side:bullReject?"bullish" as const:bearReject?"bearish" as const:null,detected:bullReject||bearReject,explanation:bullReject?"Recent trades moved upward with positive aggressor delta.":bearReject?"Recent trades moved downward with negative aggressor delta.":"No directional rejection confirmed by sampled trade movement and delta."};
+  const intervals:Record<string,"bullish"|"bearish"|"neutral">={};for(const tf of ["1m","5m","15m"])intervals[tf]=trend(candles[tf]??[]);
+  const vals=Object.values(intervals),aligned=vals.every(x=>x==="bullish")?"bullish":vals.every(x=>x==="bearish")?"bearish":vals.some(x=>x==="bullish")&&vals.some(x=>x==="bearish")?"mixed":"neutral";
+  const bidWall=walls.some(w=>w.side==="bid"),askWall=walls.some(w=>w.side==="ask");
+  const long=score>=.12&&deltaPct>=12&&(aligned==="bullish")&&(absorption.side==="buy"||rejection.side==="bullish"||bidWall);
+  const short=score<=-.12&&deltaPct<=-12&&(aligned==="bearish")&&(absorption.side==="sell"||rejection.side==="bearish"||askWall);
+  const reasons:string[]=[];if(Math.abs(score)<.12)reasons.push("Order-book imbalance is below the qualification threshold.");if(Math.abs(deltaPct)<12)reasons.push("Aggressor volume delta is below the qualification threshold.");if(aligned!=="bullish"&&aligned!=="bearish")reasons.push("1m/5m/15m trend is not fully aligned.");if(long||short)reasons.push("Order-book, aggressor flow, liquidity context and timeframe trend agree.");
+  const confidence=clamp(Math.round((Math.abs(score)*35+Math.abs(deltaPct)/100*25+(aligned==="mixed"||aligned==="neutral"?0:25)+(absorption.strength*10)+(walls.length?5:0))),0,100);
+  return {symbol,observed_at:Math.floor(Date.now()/1000),source:"Binance USD-M futures public depth, aggregate trades and klines",
+    imbalance:{bid_notional:Number(bidN.toFixed(4)),ask_notional:Number(askN.toFixed(4)),ratio:Number(ratio.toFixed(4)),score:Number(score.toFixed(4))},
+    liquidity_walls:walls.slice(0,10),volume_delta:{buy_initiated:Number(buy.toFixed(6)),sell_initiated:Number(sell.toFixed(6)),delta:Number(delta.toFixed(6)),delta_pct:Number(deltaPct.toFixed(2))},
+    absorption,rejection,trend:{intervals,aligned},signal:{side:long?"long":short?"short":"none",confidence,qualified:long||short,reasons},
+    risk:{engine_required:true,risk_per_trade_pct:.5,max_daily_loss_pct:2,max_drawdown_pct:8,execution:"disabled",note:"Advisory signal only. Any future paper entry must pass the existing deterministic PaperEngine sizing, cost, stop, daily-loss and drawdown checks. No live orders are supported."}};
+}
+export async function fetchOrderFlow(symbol:string):Promise<OrderFlowSnapshot>{
+  if(!/^[A-Z0-9]{5,20}$/.test(symbol))throw new Error("Invalid symbol");
+  const base="https://fapi.binance.com/fapi/v1/",q="symbol="+encodeURIComponent(symbol);
+  const [depth,trades,k1,k5,k15]=await Promise.all([
+    getJson(base+"depth?"+q+"&limit=100"),getJson(base+"aggTrades?"+q+"&limit=1000"),
+    getJson(base+"klines?"+q+"&interval=1m&limit=60"),getJson(base+"klines?"+q+"&interval=5m&limit=60"),
+    getJson(base+"klines?"+q+"&interval=15m&limit=60")
+  ]);
+  const closed=(rows:any[])=>Array.isArray(rows)?rows.filter(r=>Array.isArray(r)&&Number(r[6])<Date.now()).map(r=>r as CandleRow):[];
+  return analyzeOrderFlow(symbol,depth,trades,{ "1m":closed(k1),"5m":closed(k5),"15m":closed(k15)});
+}
