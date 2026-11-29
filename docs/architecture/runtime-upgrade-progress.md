@@ -120,3 +120,12 @@ Interactive computer-use (click/type/screenshots/persistent sessions), MCP OAuth
 - Added automated tests for invalid currency codes, independent-source agreement and provider disagreement. FX CI verification is pending at this update.
 - FX source availability is external and not guaranteed; this does not deliver streaming institutional FX prices, broker connectivity, executable quotes or live trading readiness.
 
+
+### Scheduled workflow executor tranche — 2026-11-29
+
+- Added `workflow-dispatcher.ts` and wired it into the existing five-minute Worker Cron alongside the research-job dispatcher.
+- The dispatcher claims one workflow step per cycle, executes only the explicit `jp_alpha_task` action type through JP-Alpha, persists the result through the workflow API, and routes failures into compensation.
+- Compensation descriptors are also dispatched through JP-Alpha only when explicitly typed `jp_alpha_task`; unsupported executor types fail closed and are recorded.
+- Workflow task input is bounded and treated as untrusted context. This is a limited scheduled agent-step executor, not a general-purpose external-action executor. Browser interaction, MCP actions, trading, arbitrary code and irreversible operations are not enabled by this dispatcher.
+- Cron execution requires remote migration 0011 and a deployed Worker with Cron enabled. It has not been verified against the live Cloudflare environment.
+
