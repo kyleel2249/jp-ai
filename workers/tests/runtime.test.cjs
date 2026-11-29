@@ -122,3 +122,29 @@ test("MCP approval cannot be read by a different user",async()=>{
  const response=await handleRuntimeApi(new Request("https://worker.test/api/v1/runtime/mcp/approvals/33333333-3333-4333-8333-333333333333",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({decision:"approve"})}),{DB:database},{sub:"user-b"},new Headers());
  assert.equal(response.status,404);
 });
+
+test("image question endpoint uses the private image and Workers AI vision model",async()=>{
+ const fileId="44444444-4444-4444-8444-444444444444";
+ const row={id:fileId,filename:"chart.png",mime_type:"image/png",size_bytes:4,storage_key:"users/user-a/chart"};
+ let modelInput;
+ const database={prepare(){return {bind(){return this;},async first(){return row;},async run(){return {success:true};}}}};
+ const bucket={async get(){return {arrayBuffer:async()=>new Uint8Array([1,2,3,4]).buffer};}};
+ const response=await handleRuntimeApi(new Request("https://worker.test/api/v1/runtime/files/"+fileId+"/vision",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({question:"What does this chart show?"})}),{DB:database,MEDIA_BUCKET:bucket,AI_VISION_ENABLED:"true",AI:{run:async(model,input)=>{assert.equal(model,"@cf/meta/llama-3.2-11b-vision-instruct");modelInput=input;return {response:"A simple chart."};}}},{sub:"user-a"},new Headers());
+ const result=await response.json();
+ assert.equal(response.status,200);
+ assert.equal(result.answer,"A simple chart.");
+ assert.match(modelInput.image,/^data:image\/png;base64,/);
+});
+test("image vision is disabled by default and does not invoke Workers AI",async()=>{
+ let called=false;
+ const response=await handleRuntimeApi(new Request("https://worker.test/api/v1/runtime/files/44444444-4444-4444-8444-444444444444/vision",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({question:"Describe"})}),{DB:db(),AI:{run:async()=>{called=true;return {};}}},{sub:"user-a"},new Headers());
+ assert.equal(response.status,503);
+ assert.equal(called,false);
+});
+test("image vision cannot read another user's image",async()=>{
+ const database={prepare(){return {bind(){return this;},async first(){return null;}}}};
+ const response=await handleRuntimeApi(new Request("https://worker.test/api/v1/runtime/files/44444444-4444-4444-8444-444444444444/vision",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({question:"Describe"})}),{DB:database,MEDIA_BUCKET:{get:async()=>null},AI_VISION_ENABLED:"true",AI:{run:async()=>({response:"should not run"})}},{sub:"user-b"},new Headers());
+ assert.equal(response.status,422);
+ const result=await response.json();
+ assert.equal(result.detail,"file_not_found");
+});
