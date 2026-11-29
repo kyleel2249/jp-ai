@@ -125,7 +125,9 @@ def _parse_provider_response(provider: str, data: dict) -> tuple[str, dict]:
 
 
 async def _complete(messages: list[dict[str, str]], db: AsyncSession | None = None,
-                   user_id: str | None = None, preferred_provider: str | None = None) -> tuple[str, str, dict, str]:
+                   user_id: str | None = None, preferred_provider: str | None = None,
+                   candidate_pool: list[dict] | None = None,
+                   timeout_seconds: float | None = None) -> tuple[str, str, dict, str]:
     """Try the user's enabled key pool in default-first order, then server fallback.
 
     Keys are decrypted only in process memory, never logged or returned. A failed key
@@ -133,7 +135,9 @@ async def _complete(messages: list[dict[str, str]], db: AsyncSession | None = No
     """
     settings = get_settings()
     candidates: list[dict] = []
-    if db is not None and user_id:
+    if candidate_pool is not None:
+        candidates.extend(candidate_pool)
+    elif db is not None and user_id:
         from app.api.provider_keys import decrypt_provider_key
         from app.db.models import ProviderCredential
         rows = (await db.execute(select(ProviderCredential).where(
@@ -180,7 +184,7 @@ async def _complete(messages: list[dict[str, str]], db: AsyncSession | None = No
             payload = {"model": candidate["model"], "messages": messages, "temperature": 0.4,
                        "max_tokens": settings.ai_max_output_tokens, "stream": False}
         try:
-            provider_timeout = 180.0 if is_xai else 45.0
+            provider_timeout = timeout_seconds or (180.0 if is_xai else 45.0)
             async with httpx.AsyncClient(timeout=httpx.Timeout(provider_timeout, connect=8.0)) as client:
                 response = await client.post(endpoint, headers=headers, json=payload)
                 response.raise_for_status()
