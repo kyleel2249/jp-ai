@@ -249,12 +249,23 @@ async def run_jp_alpha(payload: JPAlphaRequest, request: Request,
         specialist_results = await asyncio.gather(*(
             run_specialist(index, agent_id) for index, agent_id in enumerate(workforce)
         ), return_exceptions=True)
-        specialist_failure = next(
-            (item for item in specialist_results if isinstance(item, BaseException)), None
-        )
-        if specialist_failure is not None:
-            raise specialist_failure
-        reports = [item for item in specialist_results if isinstance(item, dict)]
+        reports: list[dict] = []
+        specialist_failures: list[dict] = []
+        for index, item in enumerate(specialist_results):
+            if isinstance(item, BaseException):
+                specialist_failures.append({
+                    "id": workforce[index], "status": "unavailable",
+                    "message": "This specialist could not obtain a response from its available model engines.",
+                })
+            elif isinstance(item, dict):
+                reports.append(item)
+        if not reports:
+            specialist_failure = next(
+                (item for item in specialist_results if isinstance(item, BaseException)), None
+            )
+            if isinstance(specialist_failure, HTTPException):
+                raise specialist_failure
+            raise RuntimeError("All JP-Alpha specialists failed")
         for report in reports:
             for key in usage_total:
                 usage_total[key] += report["usage"][key]
@@ -308,7 +319,7 @@ async def run_jp_alpha(payload: JPAlphaRequest, request: Request,
         execution.finished_at = datetime.now(UTC)
         execution.result_json = {
             "model": "JP-Alpha", "version": "1.0.0", "mode": payload.mode,
-            "content": final, "specialists": reports, "engines": engines_used,
+            "content": final, "specialists": reports, "specialist_failures": specialist_failures, "engines": engines_used,
             "usage": usage_total,
         }
         await db.commit()
@@ -317,7 +328,7 @@ async def run_jp_alpha(payload: JPAlphaRequest, request: Request,
         return {
             "id": str(execution.id), "agent": "jp_alpha", "model": "JP-Alpha",
             "version": "1.0.0", "status": "succeeded", "mode": payload.mode,
-            "content": final, "specialists": [r["id"] for r in reports],
+            "content": final, "specialists": [r["id"] for r in reports], "specialist_failures": specialist_failures,
             "engines": engines_used, "usage": usage_total,
             "message_id": str(assistant.id), "created_at": assistant.created_at,
             "request_id": getattr(request.state, "request_id", None),
