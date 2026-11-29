@@ -51,7 +51,6 @@ AGENTS = {
         "description": "Turns goals into milestones, dependencies and measurable plans.",
         "instruction": "Act as a practical strategist. Produce sequenced milestones, dependencies, risks and measurable acceptance criteria.",
     },
-}
     "principal_software_architect": {
         "name": "Principal Software Architect",
         "description": "Owns system architecture, boundaries, scalability and technical decisions.",
@@ -132,6 +131,7 @@ AGENTS = {
         "description": "Designs comprehensive unit, integration, contract and end-to-end automation.",
         "instruction": "Act as an automated testing expert. Build layered test plans with unit, contract, integration, UI and regression coverage.",
     },
+}
 
 
 class AgentDispatch(BaseModel):
@@ -207,7 +207,7 @@ async def orchestrate(payload: OrchestrateRequest, user: CurrentUser, db: Databa
             content, model_name, usage = await _complete([
                 {"role": "system", "content": settings.ai_system_prompt + "\\n\\n" + agent["instruction"]},
                 {"role": "user", "content": prompt},
-            ])
+            ], db, user["uid"])
             reports.append({"agent": name, "content": content, "model": model_name, "usage": usage})
             for key in usage_total:
                 usage_total[key] += usage[key]
@@ -217,7 +217,7 @@ async def orchestrate(payload: OrchestrateRequest, user: CurrentUser, db: Databa
              "state uncertainty and produce one coherent answer. Do not claim external actions were taken."},
             {"role": "user", "content": "Original task:\\n" + payload.task + "\\n\\nSpecialist reports:\\n"
              + "\\n\\n".join(f"{report['agent']}:\\n{report['content']}" for report in reports)},
-        ])
+        ], db, user["uid"])
         for key in usage_total:
             usage_total[key] += usage[key]
         execution.status = "succeeded"
@@ -386,7 +386,7 @@ async def dispatch(payload: AgentDispatch, user: CurrentUser, db: Database) -> d
         content, model_name, usage = await _complete([
             {"role": "system", "content": settings.ai_system_prompt + "\n\n" + agent["instruction"]},
             {"role": "user", "content": payload.task},
-        ])
+        ], db, user["uid"])
         execution.status = "succeeded"
         execution.finished_at = datetime.now(UTC)
         execution.result_json = {"content": content, "model": model_name, "usage": usage}
