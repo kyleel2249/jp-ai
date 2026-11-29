@@ -29,3 +29,10 @@ def test_jp_alpha_frontend_task_uses_frontend_workforce():
     assert "html5_specialist" in selected
     assert "javascript_runtime_engineer" in selected
     assert "accessibility_specialist" in selected
+
+
+
+def test_jp_alpha_registry_contains_all_requested_specialist_agents():
+    from app.api.agents import AGENTS
+
+    assert set(WORKFORCE).issubset(AGENTS)
