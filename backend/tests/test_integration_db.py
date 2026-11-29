@@ -67,3 +67,46 @@ def test_oversized_body_is_rejected():
         response = client.post(BASE, content=b"x" * 1_500_001,
                                headers={"Content-Type": "application/json"})
         assert response.status_code == 413
+
+
+def test_user_memory_crud_and_tenant_isolation():
+    owner, other = f"memory-owner-{uuid4()}", f"memory-other-{uuid4()}"
+    try:
+        with TestClient(app) as client:
+            _as(owner)
+            created = client.post("/api/v1/memory", json={
+                "kind": "preference", "content": "Prefers concise answers",
+            })
+            assert created.status_code == 201
+            memory_id = created.json()["id"]
+            assert client.get("/api/v1/memory").json()["items"][0]["id"] == memory_id
+            updated = client.patch(f"/api/v1/memory/{memory_id}", json={
+                "content": "Prefers concise, structured answers",
+            })
+            assert updated.status_code == 200
+            assert updated.json()["content"] == "Prefers concise, structured answers"
+
+            _as(other)
+            assert client.get("/api/v1/memory").json()["items"] == []
+            assert client.patch(f"/api/v1/memory/{memory_id}", json={
+                "content": "attempted cross-user edit",
+            }).status_code == 404
+            assert client.delete(f"/api/v1/memory/{memory_id}").status_code == 404
+
+            _as(owner)
+            assert client.delete(f"/api/v1/memory/{memory_id}").status_code == 204
+            assert client.get("/api/v1/memory").json()["items"] == []
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_agent_catalog_is_authenticated():
+    try:
+        with TestClient(app) as client:
+            _as(f"agent-user-{uuid4()}")
+            response = client.get("/api/v1/agents")
+            assert response.status_code == 200
+            ids = {agent["id"] for agent in response.json()["agents"]}
+            assert {"general", "research", "writing", "coding", "analysis", "planning"} <= ids
+    finally:
+        app.dependency_overrides.clear()
