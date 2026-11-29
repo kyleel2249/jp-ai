@@ -179,3 +179,9 @@ test("audio transcription cannot read another user's private file",async()=>{
 test("browser rendering fails closed when the Browser Run binding is unavailable",async()=>{
  await assert.rejects(()=>executeRuntimeTool({DB:db()},"user-a","browser_render",{url:"https://example.com"}),/browser_run_unavailable/);
 });
+
+test("public HTTPS tools and browser navigation reject every IP literal and local hostname",async()=>{
+ for(const url of ["https://127.0.0.1/","https://10.0.0.1/","https://192.0.2.1/","https://[::1]/","https://[fd00::1]/","https://localhost/","https://service.local/","https://host.test/"]){
+  await assert.rejects(()=>executeRuntimeTool({DB:db()},"user-a","web_fetch",{url}),/unsafe_url/);
+ }
+});
