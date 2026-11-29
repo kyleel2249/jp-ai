@@ -72,3 +72,18 @@ Updated: 2026-11-29
 - Vision and audio transcription are explicitly disabled by default because Workers AI usage is metered. Do not enable them without reviewing licence terms and possible charges.
 - Cloudflare Workers remain the control plane. Do not place arbitrary OS-level execution, unrestricted browser control or video transcoding inside the public Worker isolate.
 - No paid external execution service or video provider is enabled by this change.
+
+## Additional implementation tranche — 2026-11-29
+
+- Cloudflare Vectorize query/upsert integration, per-user metadata filtering, 768-dimensional index provisioning and Android 100-chunk backfill controls are now in code. Production provisioning, index readiness and retrieval quality still need remote verification.
+- Bounded PDF, DOCX, XLSX and PPTX extraction is integrated into private file ingestion. Office ZIP extraction enforces entry-count, per-entry and total-uncompressed limits, rejects path traversal/encrypted archives/unsupported compression, and never executes macros or scripts. PDF extraction supports text strings and FlateDecode streams; complex layout and scanned-page OCR remain incomplete.
+- Private image OCR now has an authenticated endpoint and an Android Extract Text action. Vision remains disabled by default pending licence acceptance and explicit metered-use activation.
+- Android compresses large image attachments locally before upload when compression reduces size.
+- A five-minute Worker Cron dispatcher now claims one queued research job, creates or reuses a private conversation, invokes JP-Alpha in fast mode, and persists results. Retry checkpoints avoid duplicate assistant turns. Remote cron operation is not yet verified.
+- The Android JP-Alpha operations screen includes job creation, status, cancellation, approval/denial, Vectorize backfill, recent results and summary metrics.
+- Binance order-flow now estimates buy/sell slippage by walking visible top-20 depth for a 10,000 USDT notional and reports indicative round-trip spread-plus-impact cost. This read-only tool is available in JP-Alpha and the Android trading screen. It excludes fees, hidden liquidity, queue position, latency, funding and market movement; it is not an execution guarantee.
+- New CI regression coverage includes document extraction, PDF FlateDecode, dispatcher safety and visible-depth slippage. Check the latest Actions runs before claiming all recent tests pass.
+
+### Still not fully implemented or verified
+
+Interactive computer-use (click/type/screenshots/persistent sessions), MCP OAuth and trust/scope/revocation lifecycle, persistent interpreter workspaces and package management, scanned-PDF OCR, direct inline image input, live audio/video understanding, video transcription, actual MP4 rendering and generative video, learned vector reranking, validated FX market feeds, multi-step agent workflows with enforced budgets/compensation, and automated evaluator workers remain outstanding. Remote D1 migrations, Browser Run, Vectorize provisioning, cron execution and physical Android verification also require deployment/device checks.
