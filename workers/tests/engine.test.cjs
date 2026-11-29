@@ -123,7 +123,7 @@ test("equity and trade ledger reconcile after a forced flatten",()=>{
 
 test("unobserved candle gaps flatten open positions at the first available open",()=>{
  const e=opened(1);e.step(bar(8,95,96,94,95),false);
- assert.equal(e.closed[0].reason,"data_gap");assert.equal(e.state.position,null);
+ assert.equal(e.closed[0].reason,"data_gap");assert.equal(e.state.position,null);assert.equal(e.state.halt,"data_gap");
 });
 
 test("Pro Trader and Pro Scalper analysis uses closed candles and rejects weak data",()=>{
