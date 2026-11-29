@@ -6,6 +6,7 @@ import { handleCapabilitiesApi } from "./capabilities";
 import { handleMediaApi } from "./media";
 import { handleRuntimeApi } from "./runtime";
 import { handleOrchestrationApi } from "./orchestration";
+import { dispatchQueuedAgentJobs } from "./agent-dispatcher";
 
 export interface Env {
   DB: D1Database;
@@ -87,4 +88,5 @@ export default { async fetch(request:Request,env:Env):Promise<Response>{
   if(url.pathname==="/api/v1/trading/events"&&request.method==="POST"){const body=await bodyJson(request);if(!body||typeof body!=="object"||!Array.isArray(body.events)||body.events.length<1||body.events.length>100)return json({detail:"events must contain 1 to 100 items"},422,headers);const statements=[];for(const event of body.events){if(!event||typeof event.type!=="string"||!/^[a-z][a-z0-9_.-]{1,63}$/.test(event.type))return json({detail:"Invalid event type"},422,headers);const payload=JSON.stringify(event.payload??{});if(payload.length>8192)return json({detail:"Event payload too large"},413,headers);statements.push(env.DB.prepare("INSERT INTO event_inbox (id,user_id,event_type,payload_json,created_at) VALUES (?,?,?,?,?)").bind(crypto.randomUUID(),claims.sub,event.type,payload,Math.floor(Date.now()/1000)))}await env.DB.batch(statements);return json({accepted:statements.length,processed:0,mode:"ingest-only",notice:"Events are durably queued; trading execution is not enabled in this migration phase."},202,headers)}
   return json({detail:"Not found"},404,headers);
  }catch(e){const m=e instanceof Error?e.message:"";if(m==="invalid_token")return json({detail:"Invalid or expired identity token"},401,headers);if(m==="identity_unavailable")return json({detail:"Identity verification temporarily unavailable"},503,headers);if(m==="body_too_large")return json({detail:"Request body too large"},413,headers);if(m==="market_unavailable")return json({detail:"Market data temporarily unavailable"},503,headers);if(m==="user_daily_quota"||m==="global_daily_quota")return json({detail:"Daily media generation limit reached. Limits reset at 00:00 UTC."},429,headers);if(m==="media_storage_unavailable")return json({detail:"Media storage is not configured. Create and bind the Jopearl R2 media bucket."},503,headers);if(e&&typeof e==="object"&&"status"in e){const s=Number((e as {status:unknown}).status);if([429,502,503,504].includes(s))return json({detail:m||"Media provider unavailable"},s,headers)}if(e instanceof SyntaxError)return json({detail:"Invalid JSON"},400,headers);return json({detail:"Internal server error",request_id:requestId},500,headers)}
- }};
+ }, async scheduled(_controller:ScheduledController,env:Env,ctx:ExecutionContext){ctx.waitUntil(dispatchQueuedAgentJobs(env,1));}
+};
