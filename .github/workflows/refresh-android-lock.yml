@@ -11,6 +11,9 @@ on:
         default: phase1-free-auth-storage
 permissions:
   contents: write
+concurrency:
+  group: android-lock-${{ github.event.pull_request.head.ref || inputs.branch || github.ref_name }}
+  cancel-in-progress: false
 jobs:
   lockfile:
     if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
