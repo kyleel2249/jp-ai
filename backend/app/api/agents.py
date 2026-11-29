@@ -10,6 +10,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.ai import _complete, _window
+from app.api.workforce_catalog import WORKFORCE_AGENTS
 from app.api.conversations import _ensure_profile, _owned_conversation
 from app.core.config import get_settings
 from app.db.models import AgentExecution, Message
@@ -447,5 +448,4 @@ TEAMS = {
 
 # Extend the original 16-role teams with domain specialists. These profiles share
 # the existing secure dispatcher, per-user throttling, and execution ledger.
-from app.api.workforce_catalog import WORKFORCE_AGENTS
 AGENTS.update(WORKFORCE_AGENTS)
