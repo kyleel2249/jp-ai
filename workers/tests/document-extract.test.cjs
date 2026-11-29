@@ -47,8 +47,9 @@ test("extracts basic uncompressed PDF text objects",async()=>{
  assert.equal(result.format,"pdf");assert.match(result.text,/Hello PDF/);
 });
 test("rejects ZIP path traversal and encrypted archives",async()=>{
- const unsafe=zip({"../evil.txt":"do not extract"});
+ const unsafe=zip({"../evil.txt":"do not extract"}),windowsUnsafe=zip({"..\\\\evil.txt":"do not extract"});
  await assert.rejects(()=>extractDocumentText("bad.docx","application/vnd.openxmlformats-officedocument.wordprocessingml.document",unsafe),/unsafe_archive_path/);
+ await assert.rejects(()=>extractDocumentText("bad.docx","application/vnd.openxmlformats-officedocument.wordprocessingml.document",windowsUnsafe),/unsafe_archive_path/);
 });
 
 test("extracts FlateDecode-compressed PDF text streams",async()=>{
