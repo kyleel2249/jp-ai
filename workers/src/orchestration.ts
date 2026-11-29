@@ -101,7 +101,7 @@ export async function handleOrchestrationApi(request: Request, env: Env, user: U
         .bind(id, user.sub, typeof p.job_id === "string" ? p.job_id : null, p.evaluator.slice(0,100), String(p.rubric_version || "1").slice(0,40), ...values, overall, String(p.notes || "").slice(0,2000), now()).run();
       return json({ id, overall_score: Number(overall.toFixed(4)), dimensions: { correctness: values[0], completeness: values[1], groundedness: values[2], policy_compliance: values[3] } }, 201, headers);
     }
-    const match = path.match(/^jobs\/([0-9a-f-]{36})(?:\/(claim|checkpoint|complete|fail|cancel|events))?$/i);
+    const match = path.match(/^jobs\/([0-9a-f-]{36})(?:\/(claim|checkpoint|complete|fail|cancel|events|request-approval|approval))?$/i);
     if (match) {
       const jobId = match[1], action = match[2] || "";
       const job = await ownedJob(env, user.sub, jobId);
