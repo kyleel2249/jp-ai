@@ -321,7 +321,7 @@ async def dispatch_team(payload: TeamDispatch, user: CurrentUser, db: Database) 
                 "agents": team["agents"], "status": "succeeded", "content": synthesis,
                 "reports": reports, "model": model_name, "usage": total,
                 "message_id": str(assistant.id) if assistant else None}
-    except HTTPException as exc:
+    except HTTPException:
         execution.status = "failed"
         execution.finished_at = datetime.now(UTC)
         execution.error_code = "AI_TEAM_EXECUTION_FAILED"
