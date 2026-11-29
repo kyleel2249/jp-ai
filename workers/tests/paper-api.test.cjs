@@ -13,6 +13,7 @@ class FakeD1 {
  prepare(sql){return new Statement(this,sql);}
  async batch(statements){const results=[];for(const s of statements)results.push(await this.run(s.sql,s.args));return results;}
  async first(sql,a){
+  if(sql.startsWith("INSERT INTO rate_limits"))return {hits:1};
   if(sql.includes("COUNT(*) AS count FROM paper_bots"))return {count:this.bots.filter(x=>x.user_id===a[0]).length};
   if(sql.includes("FROM paper_bots WHERE id=? AND user_id=?"))return this.bots.find(x=>x.id===a[0]&&x.user_id===a[1])??null;
   if(sql.includes("FROM paper_idempotency"))return this.keys.find(x=>x.user_id===a[0]&&x.idempotency_key===a[1])??null;
@@ -115,4 +116,17 @@ test("global kill switch stops active paper bots",async()=>{
  const stopped=await call(db,"u","/kill","POST");
  assert.equal(stopped.status,200);assert.equal((await stopped.json()).stopped,1);
  assert.equal(db.bots[0].status,"stopped");
+});
+
+test("backtest, walk-forward and multi-timeframe indicator APIs return bounded reports",async()=>{
+ const db=new FakeD1(),oldFetch=global.fetch,now=Math.floor(Date.now()/60000)*60000;
+ const marketRows=(limit,interval)=>{const step=Number(interval.replace("m",""))*60000;let price=100;const rows=[];
+  for(let i=0;i<limit;i++){const openTime=now-(limit-i+2)*step,o=price,c=o+Math.sin(i/4)*.15+.02,h=Math.max(o,c)+.2,l=Math.min(o,c)-.2;rows.push([openTime,String(o),String(h),String(l),String(c),"20",openTime+step-1]);price=c;}return rows;};
+ global.fetch=async url=>{const u=new URL(String(url)),limit=Number(u.searchParams.get("limit")||500),interval=u.searchParams.get("interval")||"1m";return new Response(JSON.stringify(marketRows(limit,interval)));};
+ const body={symbol:"BTCUSDT",asset_class:"perpetual",interval:"1m",config:{leverage:5}};
+ try{
+  let r=await call(db,"u","/backtest","POST",{...body,limit:500});assert.equal(r.status,200);const bt=await r.json();assert.equal(bt.data.candles,500);assert.ok(bt.summary);assert.ok("fees_paid" in bt);
+  r=await call(db,"u","/backtest","POST",{...body,limit:500,walk_forward:true});assert.equal(r.status,200);const wf=await r.json();assert.equal(wf.folds.length,3);assert.ok("average_out_of_sample_return_pct" in wf);
+  r=await call(db,"u","/indicators/analyze","POST",{...body,risk_pct:.5});assert.equal(r.status,200);const report=await r.json();assert.equal(report.market.source,"binance");assert.equal(report.multi_timeframe.available_timeframes,3);assert.ok(report.pro_trader);assert.ok(report.pro_scalper);
+ }finally{global.fetch=oldFetch;}
 });

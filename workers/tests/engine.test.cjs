@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const {PaperEngine,DEFAULT_CONFIG,validateConfig,makeInstrument,parseCandle,newState,processCandles,sessionOpen}=require("../.test-dist/engine.js");
+const {PaperEngine,DEFAULT_CONFIG,validateConfig,makeInstrument,parseCandle,newState,processCandles,sessionOpen,analyzeIndicators}=require("../.test-dist/engine.js");
 const T0=1767607200;
 const free=(symbol="BTCUSDT",asset="perpetual",extra={})=>makeInstrument(symbol,asset,{fee_bps:0,spread_bps:0,slippage_bps:0,funding_bps_8h:0,...extra});
 const bar=(i,o=100,h=o,low=o,c=o,vol=10)=>[T0+i*60,o,h,low,c,vol];
@@ -124,4 +124,16 @@ test("equity and trade ledger reconcile after a forced flatten",()=>{
 test("unobserved candle gaps flatten open positions at the first available open",()=>{
  const e=opened(1);e.step(bar(8,95,96,94,95),false);
  assert.equal(e.closed[0].reason,"data_gap");assert.equal(e.state.position,null);
+});
+
+test("Pro Trader and Pro Scalper analysis uses closed candles and rejects weak data",()=>{
+ let price=100;const candles=[];
+ for(let i=0;i<120;i++){const o=price,c=o+.08+Math.sin(i/4)*.12,h=Math.max(o,c)+.15,l=Math.min(o,c)-.15;candles.push([T0+i*60,o,h,l,c,20+(i%7)]);price=c;}
+ const report=analyzeIndicators(candles,.5);
+ assert.equal(report.as_of,candles.at(-1)[0]);assert.ok(report.moving_averages.ema_50>0);
+ assert.ok(["buy","sell","wait"].includes(report.pro_trader.signal));
+ assert.ok(["buy","sell","wait"].includes(report.pro_scalper.signal));
+ assert.equal(report.risk.risk_per_trade_pct,.5);
+ assert.throws(()=>analyzeIndicators(candles.slice(0,59)),/60 closed candles/);
+ assert.throws(()=>analyzeIndicators(Array.from({length:60},(_,i)=>[T0+i*60,100,100,100,100,1])),/ATR is zero/);
 });
