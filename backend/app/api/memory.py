@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.conversations import _ensure_profile
 from app.db.models import MemoryItem
 from app.db.session import get_db_session
 from app.security.auth import require_user
@@ -40,6 +41,7 @@ async def list_memory(user: CurrentUser, db: Database,
 
 @router.post("", status_code=201)
 async def create_memory(payload: MemoryCreate, user: CurrentUser, db: Database) -> dict:
+    await _ensure_profile(db, user)
     row = MemoryItem(user_id=user["uid"], kind=payload.kind,
                       content=payload.content.strip(), source_ref=payload.source_ref)
     if not row.content:
@@ -61,3 +63,30 @@ async def delete_memory(memory_id: UUID, user: CurrentUser, db: Database) -> Non
         raise HTTPException(status_code=404, detail="Memory not found")
     await db.delete(row)
     await db.commit()
+
+
+class MemoryUpdate(BaseModel):
+    kind: Literal["preference", "fact", "goal", "project", "instruction"] | None = None
+    content: str | None = Field(default=None, min_length=1, max_length=8_000)
+
+
+@router.patch("/{memory_id}")
+async def update_memory(memory_id: UUID, payload: MemoryUpdate,
+                        user: CurrentUser, db: Database) -> dict:
+    row = (await db.execute(select(MemoryItem).where(
+        MemoryItem.id == memory_id, MemoryItem.user_id == user["uid"]
+    ))).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Memory not found")
+    changes = payload.model_dump(exclude_unset=True)
+    if "content" in changes:
+        changes["content"] = changes["content"].strip()
+        if not changes["content"]:
+            raise HTTPException(status_code=422, detail="Memory content cannot be blank")
+    for key, value in changes.items():
+        setattr(row, key, value)
+    await db.commit()
+    await db.refresh(row)
+    return {"id": str(row.id), "kind": row.kind, "content": row.content,
+            "source_ref": row.source_ref, "created_at": row.created_at,
+            "updated_at": row.updated_at}
