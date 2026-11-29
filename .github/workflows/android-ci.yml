@@ -3,11 +3,13 @@ on:
   push:
     branches: [main]
     paths:
+      - "docs/development/phase-1.md"
       - "apps/android/**"
       - "!apps/android/android/app/JP-AI.apk"
       - ".github/workflows/android-ci.yml"
   pull_request:
     paths:
+      - "docs/development/phase-1.md"
       - "apps/android/**"
       - "!apps/android/android/app/JP-AI.apk"
       - ".github/workflows/android-ci.yml"

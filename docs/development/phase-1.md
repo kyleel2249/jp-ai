@@ -5,12 +5,12 @@
 - Expo / React Native TypeScript Android application shell (Expo SDK 58).
 - Branded Firebase Email/Password sign-in and registration screens, password reset and sign-out.
 - GitHub APK workflow extracts the Firebase client configuration from the private repository secret at build time; no Firebase JSON or API key is committed.
-- FastAPI service with liveness and dependency readiness endpoints.
+- FastAPI application foundation with liveness/readiness endpoints, plus a Cloudflare Workers edge API for Firebase-authenticated conversations and paper trading.
 - Firebase ID-token verification with fail-closed protected identity and conversation endpoints.
 - Refresh-token persistence protected by Android Keystore through Expo SecureStore; short-lived Firebase ID tokens are refreshed before authenticated requests.
 - Authenticated Android API client sends Firebase ID tokens as Bearer tokens when an API base URL is configured.
-- User-scoped conversation list, create, retrieve, rename, append-message and delete endpoints.
-- Local per-user conversation persistence for offline use; remote sync is optional until a compliant API host is selected.
+- User-scoped conversation list, create, retrieve, rename, append-message and delete endpoints in FastAPI; equivalent D1-backed endpoints are implemented in the Cloudflare Worker deployment path.
+- Local per-user conversation persistence for offline use and retry/idempotent remote sync; Cloudflare Worker/D1 is the selected no-card conversation and trading API path.
 - Async SQLAlchemy persistence foundation and Alembic schema migration.
 - PostgreSQL/pgvector models for profiles, conversations, messages, attachments, memories, agent executions, tool permissions, audit events and idempotency keys.
 - Redis connection/readiness foundation and local-only Compose services.
@@ -25,17 +25,17 @@
 
 ## Remaining before Phase 1 can be declared complete
 - Confirm Firebase Console has Email/Password enabled for project `jopearl-ai`; SMS/phone authentication must remain disabled.
-- Confirm the repository secret `FIREBASE_ANDROID_GOOGLE_SERVICES_JSON` (or the documented Base64 alternative) is present and the APK workflow validates it.
-- Run and pass the updated Android CI, backend CI, infrastructure policy CI, npm lockfile refresh and Android APK workflow on the latest PR commit.
+- The latest successful APK workflow validated the Firebase config secret and Android app registration; repeat the APK build after the Worker URL is configured.
+- Run and pass Android CI, backend CI, infrastructure policy CI, Cloudflare Worker checks and Android APK workflow against the audited commit.
 - Inspect the final APK artifact and verify launcher/splash resources, Firebase app configuration and packaged JavaScript bundle.
 - Install and test the APK on a physical Android device, including registration, login, password reset, session persistence and logout.
-- Select and verify a no-card/no-billing API host and database before configuring `EXPO_PUBLIC_API_BASE_URL`. No hosted API/database is currently provisioned, so remote conversation synchronisation is not yet live.
+- Complete redeployment and readiness verification after migration 0004, then set `EXPO_PUBLIC_API_BASE_URL` to the verified Worker URL and rebuild the APK. Do not point the app at the Worker until `/ready` returns 200.
 - Add verified-email enforcement and a stronger revocation strategy before production use. The current backend baseline verifies Firebase signatures and claims but has revocation checks disabled because no privileged Firebase credentials are configured.
 - Configure production upload signing only when a protected signing-key process is available.
 
 ## Explicitly outside Phase 1
-- Model gateway, hosted model integrations, agent runtime, memory retrieval, tools, multimodal workflows and advanced user workspace.
-- These are Phase 2+ capabilities. The Phase 1 chat screen stores user messages but does not generate AI responses.
+- Model gateway/provider integrations, hosted inference, agent runtime, memory retrieval, tools, multimodal workflows and advanced user workspace.
+- These are Phase 2+ capabilities. The Cloudflare Worker supplies conversation and trading APIs, not AI inference endpoints.
 
 ## Free-tier and deployment policy
 - Keep Firebase on Spark and use Email/Password only initially. Never enable phone/SMS.
@@ -54,4 +54,4 @@
 6. Check liveness at http://localhost:8000/health and readiness at http://localhost:8000/ready.
 7. For Android auth locally, supply the `EXPO_PUBLIC_FIREBASE_*` client configuration in the build environment; these are Firebase client settings, not server credentials.
 
-The checked-in Compose database password is disposable local-development-only. The generated Android release APK is test-installable, not a production-signed release.
+The checked-in Compose database password is disposable local-development-only. The generated Android release APK is test-installable, not a production-signed release. Firebase Console Email/Password enablement and physical-device authentication tests still require user-side verification.

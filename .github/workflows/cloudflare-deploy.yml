@@ -64,7 +64,7 @@ jobs:
         working-directory: workers
         run: |
           python - <<'PY'
-          import re, time, urllib.request
+          import re, time, urllib.error, urllib.request
           log = open("deploy.log", encoding="utf-8").read()
           urls = re.findall(r"https://[A-Za-z0-9.-]+\.workers\.dev", log)
           if not urls:
@@ -74,15 +74,22 @@ jobs:
               last = None
               for _ in range(8):
                   try:
-                      with urllib.request.urlopen(base + path, timeout=15) as response:
+                      request = urllib.request.Request(base + path, headers={
+                          "User-Agent": "Jopearl-AI-Deployment-Healthcheck/1.0",
+                          "Accept": "application/json",
+                      })
+                      with urllib.request.urlopen(request, timeout=15) as response:
                           data = response.read().decode()
                           if response.status == 200:
                               print(path + ": " + data)
                               last = None
                               break
-                          last = data
+                          last = f"HTTP {response.status}: {data[:500]}"
+                  except urllib.error.HTTPError as exc:
+                      detail = exc.read().decode(errors="replace")[:500]
+                      last = f"HTTP {exc.code}: {detail}"
                   except Exception as exc:
-                      last = str(exc)
+                      last = f"{type(exc).__name__}: {exc}"
                   time.sleep(5)
               if last is not None:
                   raise SystemExit(path + " verification failed: " + last)

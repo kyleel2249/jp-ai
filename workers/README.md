@@ -3,6 +3,7 @@
 This is the free-tier, on-demand Cloudflare Workers backend. The Worker runs only when the Android client submits an authenticated request. There are no Cron triggers, continuous polling loops, paid services, live broker adapters or live-order endpoints.
 
 ## Implemented backend
+- Firebase-authenticated, per-user conversation CRUD and message sync backed by D1, with owner-scoped reads/writes, cursor pagination, audit events and idempotent create/message operations.
 
 - HTTPS health/readiness routes and Firebase ID-token verification using Google's public Secure Token JWK set (RS256). No Firebase service-account private key is needed.
 - Per-user paper bot management: create, list, inspect, start, stop, delete and global kill switch.
@@ -12,7 +13,7 @@ This is the free-tier, on-demand Cloudflare Workers backend. The Worker runs onl
 - Android-side Binance candle collection for crypto and perpetuals. While the Auto Trading screen is open, the phone sends newly closed candles to the Worker; no Cloudflare process polls the market.
 - Durable D1 bot state, closed-trade ledger, idempotent candle batches, revision compare-and-swap and mutation-token protection against concurrent stale writes.
 - Firebase owner-scoped access, request limits, body limits, strict input validation, restored-state validation and safety halts.
-- Three D1 migrations, all applied locally in CI before tests.
+- Four D1 migrations; local migrations are applied in CI before tests and remote migrations are applied by the deploy workflow.
 
 ## Engine behaviour and safety rules
 
@@ -60,20 +61,17 @@ The phone uses public Binance endpoints without an API key and pushes closed can
 
 ## Cloudflare setup (Android-friendly)
 
-1. Create a Cloudflare Workers Free account.
-2. Create a D1 database named `jopearl-ai`.
-3. Copy its database ID into `workers/wrangler.toml` in place of the placeholder.
-4. Keep `FIREBASE_PROJECT_ID = "jopearl-ai"` (Firebase project ID; not Android package ID `com.jpai.platform`).
-5. Keep `PAPER_TRADING_ENABLED = "false"`.
-6. In GitHub repository Settings → Secrets and variables → Actions, add secret `CLOUDFLARE_API_TOKEN` and variables `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_D1_DATABASE_ID`.
-7. Create a Cloudflare API token with Workers Scripts Edit and D1 Edit permissions for the correct account.
-8. From the GitHub Actions tab, run **Deploy Jopearl AI Cloudflare Worker**. It applies migrations `0001`, `0002`, `0003` to remote D1 and deploys with paper execution still locked.
-9. Copy the deployed HTTPS Worker URL from the workflow log. Set GitHub Actions variable `EXPO_PUBLIC_API_BASE_URL` to that URL.
-10. Run **Build Android APK** from Actions to build an APK configured for the Worker.
-11. Check `/health` and `/ready`. Readiness stays 503 until all required tables exist.
-12. Only after the Android app is connected and the safety review is complete should the paper-execution gate be considered for enabling.
+1. Create a Cloudflare Workers Free account, a D1 database named `jopearl-ai`, and the KV namespace binding described above.
+2. Keep `FIREBASE_PROJECT_ID = "jopearl-ai"` (Firebase project ID; not Android package ID `com.jpai.platform`).
+3. Keep `PAPER_TRADING_ENABLED = "false"`.
+4. In GitHub Actions, add secret `CLOUDFLARE_API_TOKEN` and variable or secret `CLOUDFLARE_ACCOUNT_ID`. The deploy workflow discovers the D1 UUID by exact database name; no D1 UUID variable is required.
+5. Create a Cloudflare API token with Workers Scripts Edit and D1 Edit permissions for the correct account.
+6. Run **Deploy Jopearl AI Cloudflare Worker**. It applies migrations `0001`–`0004`, deploys, and verifies `/health` and `/ready` with a descriptive User-Agent.
+7. Only after `/ready` returns 200, set GitHub Actions variable `EXPO_PUBLIC_API_BASE_URL` to the exact HTTPS Worker URL and run **Build Android APK**.
+8. The Worker supports authenticated conversations and paper trading; it does not host the separate FastAPI AI gateway. Keep AI generation unconfigured until that service is deployed.
+9. Keep paper execution locked until the Android integration and safety review are complete.
 
-No Cloudflare account, D1 database ID, API token or deployment has been supplied in this session. Therefore no public Worker URL is active yet.
+The initial Cloudflare Worker deployment succeeded, but its health verifier was blocked by the default Python User-Agent on workers.dev. The verifier now sends a descriptive User-Agent; redeploy and verify readiness after migration 0004.
 
 ## CI checks
 

@@ -1,5 +1,6 @@
 import { handlePaperApi } from "./paper-api";
 import { fetchOrderFlow } from "./orderbook";
+import { handleConversationApi } from "./conversation-api";
 
 export interface Env {
   DB: D1Database;
@@ -94,8 +95,8 @@ export default {
   if(url.pathname==="/health" && request.method==="GET") return json({status:"ok",service:"jopearl-ai-worker",mode:"on-demand-paper",orderbook:"available"},200,headers);
   if(url.pathname==="/ready" && request.method==="GET") {
     try {
-      const tables = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('rate_limits','event_inbox','audit_log','paper_bots','paper_trades','paper_batches','paper_idempotency')").all<{name:string}>();
-      if ((tables.results ?? []).length !== 7) return json({status:"not_ready",database:"ok",migrations:"pending"},503,headers);
+      const tables = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('rate_limits','event_inbox','audit_log','paper_bots','paper_trades','paper_batches','paper_idempotency','user_profiles','conversations','messages')").all<{name:string}>();
+      if ((tables.results ?? []).length !== 10) return json({status:"not_ready",database:"ok",migrations:"pending"},503,headers);
       await env.DB.prepare("SELECT 1 FROM paper_bots LIMIT 1").first();
       await env.KV_BINDING.get("__jopearl_healthcheck__");
       return json({status:"ready",database:"ok",kv:"ok",migrations:"ok",paper_engine:"available",orderbook:"on-demand",execution:"on-demand"},200,headers);
@@ -112,6 +113,9 @@ export default {
       const retryHeaders = new Headers(headers);
       retryHeaders.set("retry-after","60");
       return json({detail:"Too many requests"},429,retryHeaders);
+    }
+    if(url.pathname==="/api/v1/conversations" || url.pathname.startsWith("/api/v1/conversations/")) {
+      return await handleConversationApi(request, env, claims, headers);
     }
     if(url.pathname==="/api/v1/orderbook/analyze" && request.method==="GET") {
       const symbol=(url.searchParams.get("symbol")??"BTCUSDT").toUpperCase();

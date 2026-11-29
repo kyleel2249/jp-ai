@@ -4,12 +4,14 @@ on:
   push:
     branches: [main]
     paths:
+      - "docs/development/phase-1.md"
       - "apps/android/**"
       - "!apps/android/package-lock.json"
       - "!apps/android/android/app/JP-AI.apk"
       - ".github/workflows/android-apk.yml"
   pull_request:
     paths:
+      - "docs/development/phase-1.md"
       - "apps/android/**"
       - ".github/workflows/android-apk.yml"
   workflow_dispatch:

@@ -15,3 +15,5 @@ __pycache__/
 apps/android/android/
 apps/android/google-services.json
 .test-build/
+
+apps/android/src/google-services.json

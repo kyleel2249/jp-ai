@@ -9,7 +9,7 @@ Jopearl AI is an independent, Android-first AI ecosystem. It will combine multip
 ## Architecture
 
 - **Android:** React Native, Expo SDK 58 and TypeScript.
-- **API:** Python, FastAPI and Pydantic.
+- **API:** Python/FastAPI application foundation plus a Cloudflare Workers TypeScript edge API for Firebase-authenticated conversation persistence and paper trading.
 - **Identity:** Firebase Authentication, verified by the backend.
 - **Data:** PostgreSQL-compatible storage with pgvector where supported; cache is optional.
 - **Hosting policy:** Firebase Spark for identity, GitHub Actions for CI, and only independently verified no-card free hosting/database plans. No paid Google Cloud resources are part of the active design.
@@ -38,7 +38,7 @@ To download on Android:
 
 Artifacts are retained for 30 days. This workflow currently uses the generated Android debug signing key for installable testing. It is **not a production signing identity**. Production signing requires a protected upload keystore and passwords supplied through GitHub Actions secrets; never commit these credentials. The APK is not committed to Git, keeping generated binaries and repeated builds out of repository history.
 
-The Android app provides sign-in and a local-first conversation workspace. It does not yet generate AI responses and is not the complete planned platform. Further app features must be implemented and tested before describing the APK as feature-complete.
+The Android app provides Firebase sign-in, local-first conversations, optional remote sync, provider credential management and a paper-trading workspace. AI generation and specialist-agent calls require the separate FastAPI AI gateway and configured provider credentials; the Cloudflare Worker currently supplies conversation and trading APIs, not AI inference. The platform is not feature-complete.
 
 ## Backend quick start
 

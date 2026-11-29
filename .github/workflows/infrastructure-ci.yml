@@ -3,6 +3,7 @@ on:
   push:
     branches: [main]
     paths:
+      - "docs/development/phase-1.md"
       - "infrastructure/terraform/**"
       - "render.yaml"
       - "render.always-on.yaml"
@@ -10,6 +11,7 @@ on:
       - ".github/workflows/infrastructure-ci.yml"
   pull_request:
     paths:
+      - "docs/development/phase-1.md"
       - "infrastructure/terraform/**"
       - "render.yaml"
       - "render.always-on.yaml"
