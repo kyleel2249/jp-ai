@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from "react-native";
 import { apiConfigured } from "./api";
+import { fetchClosedCandles } from "./marketData";
 import {
   ASSET_CLASSES, DEFAULT_FORM, INTERVALS, STRATEGIES, SYMBOLS, backtestLines, botState, buildMarket,
   hasAutomaticData, tradingApi, tradingError, type Bot, type BotForm, type Trade, type IndicatorReport,
@@ -29,7 +30,9 @@ export default function TradingScreen({ visible, getToken, onClose }: Props) {
   const [report, setReport] = useState<string[]>([]);
   const [indicators, setIndicators] = useState<IndicatorReport | null>(null);
   const [history, setHistory] = useState<{ id: string; items: Trade[] } | null>(null);
-  const [automatic, setAutomatic] = useState(true);
+  const [automatic, setAutomatic] = useState(false);
+  const [paperEnabled, setPaperEnabled] = useState(false);
+  const feedInFlight = useRef(new Set<string>());
   // Reused until a create succeeds, so a retry cannot make a second bot.
   const createKey = useRef<{ key: string; body: string } | null>(null);
   const tokenRef = useRef(getToken);
@@ -41,16 +44,61 @@ export default function TradingScreen({ visible, getToken, onClose }: Props) {
     catch (problem) { setError(tradingError(problem)); }
   }, []);
 
+  const syncMarketData = useCallback(async () => {
+    if (!visible || !apiConfigured || !paperEnabled) return;
+    let feedProblem = "";
+    try {
+      const token = await tokenRef.current();
+      const current = await tradingApi.list(token);
+      setBots(current);
+      for (const bot of current) {
+        if (bot.status !== "running" || bot.feed !== "push" || !hasAutomaticData(bot.asset_class)) continue;
+        if (feedInFlight.current.has(bot.id)) continue;
+        feedInFlight.current.add(bot.id);
+        try {
+          const warmup = bot.candles_loaded < bot.warmup_required;
+          const intervalSeconds = Number(bot.interval.replace("m", "")) * 60;
+          const startTime = !warmup && bot.last_candle_at
+            ? (bot.last_candle_at + intervalSeconds) * 1000 : undefined;
+          const candles = await fetchClosedCandles(bot.asset_class, bot.symbol, bot.interval, warmup ? 150 : 1000, startTime);
+          if (!candles.length) continue;
+          if (warmup) {
+            if (candles.length < bot.warmup_required) {
+              feedProblem = `${bot.symbol}: not enough closed candles to warm up the engine.`;
+              continue;
+            }
+            const batchId = `warmup-${bot.id}-${candles[0][0]}-${candles[candles.length - 1][0]}`;
+            await tradingApi.candles(token, bot.id, batchId, candles, true);
+          } else {
+            for (let offset = 0; offset < candles.length; offset += 100) {
+              const chunk = candles.slice(offset, offset + 100);
+              const batchId = `batch-${bot.id}-${chunk[0][0]}-${chunk[chunk.length - 1][0]}`;
+              await tradingApi.candles(token, bot.id, batchId, chunk, false);
+            }
+          }
+        } catch (problem) {
+          feedProblem = `${bot.symbol}: ${tradingError(problem)}`;
+        } finally {
+          feedInFlight.current.delete(bot.id);
+        }
+      }
+      setBots(await tradingApi.list(token));
+      if (feedProblem) setError(feedProblem);
+    } catch (problem) {
+      setError(tradingError(problem));
+    }
+  }, [visible, paperEnabled]);
+
   useEffect(() => {
     if (!visible || !apiConfigured) return;
     void refresh();
     void (async () => {
-      try { setAutomatic((await tradingApi.options(await tokenRef.current())).automatic_data_enabled); }
+      try { const options = await tradingApi.options(await tokenRef.current()); setAutomatic(options.automatic_data_enabled); setPaperEnabled(options.paper_trading_enabled); }
       catch { /* The bot list reports connection problems. */ }
     })();
-    const timer = setInterval(() => void refresh(), REFRESH_MS);
+    const timer = setInterval(() => { void refresh(); void syncMarketData(); }, REFRESH_MS);
     return () => clearInterval(timer);
-  }, [visible, refresh]);
+  }, [visible, refresh, syncMarketData]);
 
   const act = async (task: (token: string) => Promise<unknown>) => {
     setBusy(true); setError(""); setNotice("");
@@ -63,7 +111,7 @@ export default function TradingScreen({ visible, getToken, onClose }: Props) {
   const create = () => {
     const market = buildMarket(form);
     if ("error" in market) { setError(market.error); return; }
-    const body = { ...market.payload, name: form.name.trim() || `${market.payload.symbol} scalper`, feed: hasAutomaticData(form.asset) ? "binance" as const : "push" as const };
+    const body = { ...market.payload, name: form.name.trim() || `${market.payload.symbol} scalper`, feed: "push" as const };
     const text = JSON.stringify(body);
     if (createKey.current?.body !== text) createKey.current = { key: `bot-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`, body: text };
     void act(async token => {
@@ -103,6 +151,8 @@ export default function TradingScreen({ visible, getToken, onClose }: Props) {
             <Button label="EMERGENCY STOP · close all" tone="danger" onPress={kill} />
             {!!error && <Text accessibilityLiveRegion="polite" style={s.error}>{error}</Text>}
             {!!notice && <Text accessibilityLiveRegion="polite" style={s.notice}>{notice}</Text>}
+            {!paperEnabled && <Text style={s.error}>Paper execution is locked by the backend safety gate. Bot setup is available, but Start remains disabled until the backend passes its safety review.</Text>}
+            {paperEnabled && <Text style={s.muted}>Phone market feed runs while this trading screen is open. Keep Jopearl AI open to continue sending closed candles.</Text>}
 
             <Text style={s.section}>Your bots</Text>
             {bots.length === 0 && <Text style={s.muted}>No bots yet. Configure one below.</Text>}
@@ -112,15 +162,15 @@ export default function TradingScreen({ visible, getToken, onClose }: Props) {
               <Text style={s.value}>Equity {bot.equity.toFixed(2)} ({bot.return_pct >= 0 ? "+" : ""}{bot.return_pct.toFixed(2)}%) · {bot.trade_count} trades</Text>
               <Text style={s.state}>{botState(bot)}</Text>
               {bot.feed === "binance" && !automatic && <Text style={s.error}>The server's market-data worker is switched off.</Text>}
-              {bot.feed === "push" && <Text style={s.muted}>Needs candles from your own data source through the API.</Text>}
+              {bot.feed === "push" && <Text style={s.muted}>{hasAutomaticData(bot.asset_class) ? "Phone feed sends closed market candles while this screen is open." : "No free phone market feed is configured for this asset class yet."}</Text>}
               {bot.position && <Text style={s.muted}>{bot.position.side > 0 ? "Long" : "Short"} {bot.position.qty} @ {bot.position.entry.toFixed(5)} · stop {bot.position.stop.toFixed(5)} · target {bot.position.target.toFixed(5)}</Text>}
               {Object.keys(bot.rejections).length > 0 && <Text style={s.muted}>Skipped setups: {Object.entries(bot.rejections).map(([k, v]) => `${k.replace(/_/g, " ")} ${v}`).join(", ")}</Text>}
               <View style={s.row}>
                 {bot.status === "running"
                   ? <Button label="Stop" disabled={busy} onPress={() => confirm("Stop bot?", "Any open paper position is closed.", "Stop", () => void act(t => tradingApi.stop(t, bot.id)))} />
                   : bot.halt === "max_drawdown"
-                    ? <Button label="Reset and start" disabled={busy} onPress={() => confirm("Reset drawdown limit?", "Review the trade history first. Drawdown tracking restarts from the current equity.", "Reset", () => void act(t => tradingApi.start(t, bot.id, true)))} />
-                    : <Button label="Start" tone="primary" disabled={busy} onPress={() => void act(t => tradingApi.start(t, bot.id))} />}
+                    ? <Button label="Reset and start" disabled={busy || !paperEnabled} onPress={() => confirm("Reset drawdown limit?", "Review the trade history first. Drawdown tracking restarts from the current equity.", "Reset", () => void act(t => tradingApi.start(t, bot.id, true)))} />
+                    : <Button label="Start" tone="primary" disabled={busy || !paperEnabled} onPress={() => void act(t => tradingApi.start(t, bot.id))} />}
                 <Button label={history?.id === bot.id ? "Hide trades" : "Trades"} disabled={busy} onPress={() => history?.id === bot.id ? setHistory(null) : void act(async t => setHistory({ id: bot.id, items: await tradingApi.trades(t, bot.id) }))} />
                 {bot.status === "stopped" && <Button label="Delete" disabled={busy} onPress={() => confirm("Delete bot?", "Its trade history is deleted too.", "Delete", () => void act(t => tradingApi.remove(t, bot.id)))} />}
               </View>
