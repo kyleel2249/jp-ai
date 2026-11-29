@@ -36,3 +36,46 @@ test("built-in skill registry exposes engineering, security, trading and evaluat
  assert.ok(ids.includes("agent-evaluation"));
  assert.ok(data.items.find(x=>x.id==="trading-orderflow-analysis").instructions.includes("Never place orders"));
 });
+
+test("file export creates a private indexed Markdown artifact",async()=>{
+ const calls=[],stored=[];
+ const database={prepare(sql){return {args:[],bind(...args){this.args=args;return this;},async first(){return null;},async all(){return {results:[]};},async run(){calls.push({sql,args:this.args});return {success:true};}}}};
+ const bucket={async put(key,value,options){stored.push({key,value,options});},async delete(){},async get(){return null;}};
+ const response=await handleRuntimeApi(new Request("https://worker.test/api/v1/runtime/files/export",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({filename:"analysis.md",mime_type:"text/markdown",content:"# Analysis\\n\\nVerified result"})}),{DB:database,MEDIA_BUCKET:bucket},{sub:"user-a"},new Headers());
+ const result=await response.json();
+ assert.equal(response.status,201);
+ assert.equal(result.filename,"analysis.md");
+ assert.equal(result.status,"indexed");
+ assert.equal(stored.length,1);
+ assert.ok(calls.some(x=>x.sql.includes("INSERT INTO file_assets")));
+});
+test("file export rejects executable or unsupported file formats",async()=>{
+ const response=await handleRuntimeApi(new Request("https://worker.test/api/v1/runtime/files/export",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({filename:"payload.html",mime_type:"text/html",content:"<script>bad()</script>"})}),{DB:db(),MEDIA_BUCKET:{put:async()=>{throw new Error("should not write")}}},{sub:"user-a"},new Headers());
+ assert.equal(response.status,422);
+});
+test("file download is private and returns attachment security headers",async()=>{
+ const row={id:"11111111-1111-4111-8111-111111111111",user_id:"user-a",filename:"report.csv",mime_type:"text/csv",size_bytes:4,storage_key:"users/user-a/report"};
+ const database={prepare(sql){return {bind(){return this;},async first(){return row;}}}};
+ const response=await handleRuntimeApi(new Request("https://worker.test/api/v1/runtime/files/"+row.id),{DB:database,MEDIA_BUCKET:{get:async()=>({body:new Response("data").body})}},{sub:"user-a"},new Headers());
+ assert.equal(response.status,200);
+ assert.equal(response.headers.get("content-disposition"),'attachment; filename="report.csv"');
+ assert.equal(response.headers.get("cache-control"),"private, no-store");
+ assert.equal(await response.text(),"data");
+});
+test("file deletion is owner-scoped and removes only that file's indexed chunks",async()=>{
+ const row={id:"11111111-1111-4111-8111-111111111111",user_id:"user-a",filename:"same-name.md",storage_key:"users/user-a/file"};
+ const calls=[],deleted=[];
+ const database={prepare(sql){return {sql,args:[],bind(...args){this.args=args;return this;},async first(){return row;},async run(){calls.push({sql,args:this.args});return {success:true};}}}};
+ const response=await handleRuntimeApi(new Request("https://worker.test/api/v1/runtime/files/"+row.id,{method:"DELETE"}),{DB:database,MEDIA_BUCKET:{delete:async key=>deleted.push(key)}},{sub:"user-a"},new Headers());
+ assert.equal(response.status,204);
+ assert.deepEqual(deleted,[row.storage_key]);
+ assert.ok(calls.some(x=>x.sql.includes("chunk_id IN (SELECT id FROM knowledge_chunks WHERE file_id=? AND user_id=?)")));
+ assert.ok(!calls.some(x=>x.sql.includes("DELETE FROM knowledge_chunks_fts WHERE user_id=? AND source=?")));
+});
+test("file deletion does not reveal or remove another user's file",async()=>{
+ let deleted=false;
+ const database={prepare(){return {bind(){return this;},async first(){return null;}}}};
+ const response=await handleRuntimeApi(new Request("https://worker.test/api/v1/runtime/files/11111111-1111-4111-8111-111111111111",{method:"DELETE"}),{DB:database,MEDIA_BUCKET:{delete:async()=>{deleted=true;}}},{sub:"user-b"},new Headers());
+ assert.equal(response.status,404);
+ assert.equal(deleted,false);
+});
