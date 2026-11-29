@@ -50,7 +50,7 @@ export async function dispatchQueuedAgentJobs(env:Env,limit=1){
    await addEvent(env,candidate.user_id,candidate.id,"job.succeeded",{conversation_id:conversationId,provider:payload.provider,model:payload.model});
    summary.completed++;
   }catch(error){
-   const message=error instanceof Error?error.message:"agent_execution_failed",attempt=Number(candidate.attempt_count||0)+1,exhausted=attempt>=Number(candidate.max_attempts||3),next=new Date(Date.now()+Math.min(3600000,30000*Math.pow(2,Math.max(0,attempt-1)))).toISOString(),finished=stamp();
+   const message=error instanceof Error?error.message:"agent_execution_failed",attempt=Number(candidate.attempt_count||0)+1,exhausted=attempt>=Number(candidate.max_attempts||3),retryDelay=message==="job_wall_time_budget_exceeded"?(maxWallSeconds+30)*1000:Math.min(3600000,30000*Math.pow(2,Math.max(0,attempt-1))),next=new Date(Date.now()+retryDelay).toISOString(),finished=stamp();
    const nextStatus=exhausted?"failed":"queued";
    await env.DB.prepare("UPDATE agent_jobs SET status=?,available_at=?,error_code=?,lease_owner=NULL,lease_until=NULL,updated_at=? WHERE id=? AND status='running' AND lease_owner=?").bind(nextStatus,next,message.slice(0,120),finished,candidate.id,workerId).run();
    await addEvent(env,candidate.user_id,candidate.id,exhausted?"job.failed":"job.retry_scheduled",{error_code:message.slice(0,120),next_attempt_at:exhausted?null:next});
