@@ -26,6 +26,7 @@ Updated: 2026-11-29
 - Added private audio transcription for stored MP3/WAV/WebM/OGG/MP4/AAC files using Cloudflare Whisper large-v3-turbo, with a 2 MB ceiling, owner checks, audit logging, Android transcript display and TXT export. It is gated by `AI_AUDIO_TRANSCRIPTION_ENABLED=false` because the model is metered; live audio and video transcription are not implemented.
 - Added guarded, read-only JavaScript-rendered Chromium research using Cloudflare Browser Run and Puppeteer. Each browser session is restricted to the requested hostname, its subdomains and Cloudflare common CDN domain set; URL validation rejects all IP literals and local/test domains. It extracts bounded text and links and closes the browser after each task. It does not click, type, submit forms or retain authenticated sessions. Browser Run Free is limited to 10 minutes/day.
 - Added a real Python 3.14 Pyodide/WebAssembly and JavaScript interpreter in disposable Browser Run Chromium sessions. It has no host filesystem or secrets, no network egress (Python bootstrap only from jsDelivr), 25-second execution timeout, 15 KB source limit, bounded output and audit records. Added a direct Android sandbox screen and output export. Persistent workspaces, user-file mounts, package installation and hard memory quotas remain.
+- Upgraded semantic retrieval from vector-only ranking to hybrid D1 FTS5 + BGE vector reciprocal-rank fusion, while retaining per-user isolation and the 400-chunk vector scan bound.
 
 ## Remaining major deliverables
 
