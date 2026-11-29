@@ -91,6 +91,7 @@ export type IndicatorReport = {
   moving_averages: { ema_9: number; ema_21: number; ema_50: number };
   vwap: number; levels: { support_20: number; resistance_20: number };
   pro_trader: IndicatorPlan; pro_scalper: IndicatorPlan;
+  multi_timeframe: { confirmations: Record<string, { trend: string; pro_trader_signal: string; pro_scalper_signal: string; pro_trader_score: number; pro_scalper_score: number }>; aligned_timeframes: number; available_timeframes: number; status: string };
   risk: { risk_per_trade_pct: number; stop_distance_atr: number; note: string };
   warnings: string[];
   market: { symbol: string; asset_class: AssetClass; interval: Interval; source: string; candles: number };
