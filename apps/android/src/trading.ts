@@ -79,6 +79,22 @@ export type BacktestResult = {
 };
 export type Trade = { id: string; side: string; net_pnl: number; r_multiple: number; reason: string; closed_at: number };
 export type TradingOptions = { automatic_data_enabled: boolean };
+export type IndicatorPlan = {
+  signal: "buy" | "sell" | "wait"; score: number; entry: number | null;
+  stop_loss: number | null; take_profit_1: number | null; take_profit_2: number | null;
+  risk_reward_2: number | null;
+};
+export type IndicatorReport = {
+  as_of: number; price: number; trend: string; trend_quality: number;
+  momentum: { rsi_14: number; state: string };
+  volatility: { state: string; atr_14: number; atr_pct: number };
+  moving_averages: { ema_9: number; ema_21: number; ema_50: number };
+  vwap: number; levels: { support_20: number; resistance_20: number };
+  pro_trader: IndicatorPlan; pro_scalper: IndicatorPlan;
+  risk: { risk_per_trade_pct: number; stop_distance_atr: number; note: string };
+  warnings: string[];
+  market: { symbol: string; asset_class: AssetClass; interval: Interval; source: string; candles: number };
+};
 
 export function botState(bot: Bot, now = Date.now()): string {
   if (bot.halt === "max_drawdown") return "Halted: drawdown limit reached";
