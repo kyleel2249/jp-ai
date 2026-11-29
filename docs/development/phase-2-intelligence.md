@@ -39,10 +39,11 @@ The backend must separately receive `DATABASE_URL`, `FIREBASE_PROJECT_ID`, `AI_E
 
 ## Multiple provider API keys
 
-The authenticated provider vault supports multiple credentials per provider and multiple providers per user. xAI/Grok uses its native Responses API adapter (rather than the legacy Chat Completions route); the other listed providers use their OpenAI-compatible Chat Completions endpoints:
+The authenticated provider vault supports multiple credentials per provider and multiple providers per user. xAI/Grok uses its native Responses API adapter, and Anthropic uses its native Messages API adapter; the remaining listed providers use their OpenAI-compatible Chat Completions endpoints:
 
 | Provider ID | Provider | Default endpoint / model |
 |---|---|---|
+| `anthropic` | Anthropic Claude | `https://api.anthropic.com/v1` · `claude-sonnet-5` |
 | `openai` | OpenAI | `https://api.openai.com/v1` · `gpt-4.1-mini` |
 | `xai` | xAI / Grok | `https://api.x.ai/v1` · `grok-4.7` |
 | `gemini` | Google Gemini | `https://generativelanguage.googleapis.com/v1beta/openai` · `gemini-2.5-flash` |
