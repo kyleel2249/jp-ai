@@ -36,7 +36,7 @@ PROVIDERS = {
 def _cipher() -> AESGCM:
     raw = get_settings().ai_credential_encryption_key
     try:
-        key = base64.urlsafe_b64decode(raw.encode("ascii"))
+        key = base64.b64decode(raw.encode("ascii"), altchars=b"-_", validate=True)
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Provider-key vault encryption is not configured") from exc
     if len(key) != 32:
@@ -49,7 +49,7 @@ def _encrypt(secret: str) -> str:
     return base64.urlsafe_b64encode(nonce + encrypted).decode("ascii")
 
 def decrypt_provider_key(encrypted: str) -> str:
-    raw = base64.urlsafe_b64decode(encrypted.encode("ascii"))
+    raw = base64.b64decode(encrypted.encode("ascii"), altchars=b"-_", validate=True)
     if len(raw) < 29:
         raise ValueError("Encrypted provider key is malformed")
     return _cipher().decrypt(raw[:12], raw[12:], b"jopearl-ai-provider-key:v1").decode("utf-8")
