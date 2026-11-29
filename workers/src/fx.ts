@@ -41,7 +41,8 @@ async function handleVenueFx(req:Request,env:Env,user:{sub:string},h:Headers,bas
 export async function handleFxApi(req:Request,env:Env,user:{sub:string},h:Headers):Promise<Response>{
  const u=new URL(req.url),base=currency(u.searchParams.get("base")||"USD"),quote=currency(u.searchParams.get("quote")||"EUR");
  if(req.method!=="GET"||!["/api/v1/markets/fx","/api/v1/markets/fx/venues"].includes(u.pathname))return json({detail:"Not found"},404,h);
- if(!valid(base)||!valid(quote)||base===quote)return json({detail:"base and quote must be different three-letter ISO currency codes"},422,h);\n if(u.pathname.endsWith("/venues"))return handleVenueFx(req,env,user,h,base,quote);
+ if(!valid(base)||!valid(quote)||base===quote)return json({detail:"base and quote must be different three-letter ISO currency codes"},422,h);
+ if(u.pathname.endsWith("/venues"))return handleVenueFx(req,env,user,h,base,quote);
  const urls=["https://api.frankfurter.app/latest?from="+base+"&to="+quote,"https://open.er-api.com/v6/latest/"+base];
  const results=await Promise.allSettled([timedFetch(urls[0],"frankfurter",base,quote),timedFetch(urls[1],"open_er_api",base,quote)]);
  const quotes=results.flatMap((x:any)=>x.status==="fulfilled"?[x.value]:[]);
