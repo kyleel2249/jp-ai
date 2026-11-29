@@ -82,6 +82,38 @@ def provider_status() -> dict:
     }
 
 
+def _parse_provider_response(provider: str, data: dict) -> tuple[str, dict]:
+    """Normalize Chat Completions and xAI Responses API payloads."""
+    if provider == "xai":
+        content = data.get("output_text")
+        if not isinstance(content, str) or not content.strip():
+            fragments = []
+            for item in data.get("output", []):
+                if item.get("type") != "message":
+                    continue
+                for part in item.get("content", []):
+                    if part.get("type") in {"output_text", "text"} and isinstance(part.get("text"), str):
+                        fragments.append(part["text"])
+            content = "\\n".join(fragments)
+        usage_data = data.get("usage") or {}
+        usage = {
+            "prompt_tokens": int(usage_data.get("input_tokens") or 0),
+            "completion_tokens": int(usage_data.get("output_tokens") or 0),
+            "total_tokens": int(usage_data.get("total_tokens") or 0),
+        }
+    else:
+        content = data["choices"][0]["message"]["content"]
+        usage_data = data.get("usage") or {}
+        usage = {
+            "prompt_tokens": int(usage_data.get("prompt_tokens") or 0),
+            "completion_tokens": int(usage_data.get("completion_tokens") or 0),
+            "total_tokens": int(usage_data.get("total_tokens") or 0),
+        }
+    if not isinstance(content, str) or not content.strip():
+        raise ValueError("Provider returned an empty response")
+    return content.strip(), usage
+
+
 async def _complete(messages: list[dict[str, str]], db: AsyncSession | None = None,
                    user_id: str | None = None) -> tuple[str, str, dict]:
     """Try the user's enabled key pool in default-first order, then server fallback.
@@ -115,27 +147,24 @@ async def _complete(messages: list[dict[str, str]], db: AsyncSession | None = No
         })
     last_status = 0
     for candidate in candidates:
-        endpoint = candidate["base_url"].rstrip("/") + "/chat/completions"
+        is_xai = candidate["provider"] == "xai"
+        endpoint = candidate["base_url"].rstrip("/") + ("/responses" if is_xai else "/chat/completions")
         headers = {"Authorization": f"Bearer {candidate['key']}", "Content-Type": "application/json"}
-        payload = {"model": candidate["model"], "messages": messages, "temperature": 0.4,
-                   "max_tokens": settings.ai_max_output_tokens, "stream": False}
+        payload = ({"model": candidate["model"], "input": messages,
+                    "max_output_tokens": settings.ai_max_output_tokens, "store": False}
+                   if is_xai else
+                   {"model": candidate["model"], "messages": messages, "temperature": 0.4,
+                    "max_tokens": settings.ai_max_output_tokens, "stream": False})
         try:
             async with httpx.AsyncClient(timeout=httpx.Timeout(45.0, connect=8.0)) as client:
                 response = await client.post(endpoint, headers=headers, json=payload)
                 response.raise_for_status()
                 data = response.json()
-            content = data["choices"][0]["message"]["content"]
-            if not isinstance(content, str) or not content.strip():
-                raise ValueError("Provider returned an empty response")
-            usage = data.get("usage") or {}
+            content, usage = _parse_provider_response(candidate["provider"], data)
             row = candidate.get("row")
             if row is not None:
                 row.last_used_at = datetime.now(UTC)
-            return content.strip(), payload["model"], {
-                "prompt_tokens": int(usage.get("prompt_tokens") or 0),
-                "completion_tokens": int(usage.get("completion_tokens") or 0),
-                "total_tokens": int(usage.get("total_tokens") or 0),
-            }
+            return content, payload["model"], usage
         except httpx.TimeoutException:
             logger.warning("AI provider timeout provider=%s", candidate["provider"])
             last_status = 504
