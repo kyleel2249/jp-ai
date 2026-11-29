@@ -18,8 +18,7 @@
             "backgroundColor": "#090B18"
           }
         }
-      ],
-      "./plugins/withFirebaseAndroid"
+      ]
     ],
     "android": {
       "package": "com.jpai.platform",
