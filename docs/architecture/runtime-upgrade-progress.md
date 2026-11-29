@@ -175,3 +175,8 @@ Interactive computer-use (click/type/screenshots/persistent sessions), MCP OAuth
 - Scanned PDF and image uploads now attempt OCR during file indexing when text extraction yields no text. OCR failure is non-fatal: the original private file remains stored and the extraction warning is retained.
 - Added an Android Interactive Browser screen for creating sessions, viewing screenshots, navigating, typing into non-sensitive fields, requesting a human handoff, and explicitly approving a click. Credential/payment fields are blocked from automated typing.
 - Media quota display now handles unlimited limits and exposes the bounded video-generation count.
+
+
+### Scheduled executor and MCP mobile management
+- Scheduled workflow steps now support three allowlisted action classes: JP-Alpha tasks, bounded public HTTPS GET requests (text/HTML/JSON only, 64 KiB response cap), and read-only Browser Run rendering. External side effects remain outside the automatic executor; compensation remains JP-Alpha-task-only.
+- Android now includes an MCP Connections manager. Users can create a server connection, discover issuer metadata, explicitly approve advertised scopes, start PKCE authorization using the app's `jopearlai` deep-link scheme, complete the OAuth callback, and revoke/disable access. OAuth client registration remains manual with the provider; the exact redirect URI must be registered there.
