@@ -42,6 +42,7 @@ services:
     dockerfilePath: ./backend/Dockerfile
     dockerContext: .
     dockerCommand: python -m app.trading.worker_entrypoint
+    maxShutdownDelaySeconds: 300
     envVars:
       - key: APP_ENV
         value: production
