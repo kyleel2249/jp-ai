@@ -8,8 +8,8 @@ from __future__ import annotations
 import binascii
 import logging
 import time
-from datetime import UTC, datetime
 from collections import defaultdict, deque
+from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
 
