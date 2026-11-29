@@ -4,7 +4,7 @@ import {
   SafeAreaView, ScrollView, Share, StatusBar, StyleSheet, AppState, Text, TextInput, View, Modal,
 } from "react-native";
 import { onAuthStateChanged, signIn, signUp, resetPassword, logOut, firebaseConfigured, sessionIsSaved, type SessionUser } from "./src/auth";
-import { apiConfigured, listRemoteConversations, getRemoteConversation, createRemoteConversation, appendRemoteMessage, deleteRemoteConversation, renameRemoteConversation, generateAssistantResponse, dispatchAgent, listMemories, createMemory, updateMemory, deleteMemory, listProviderPresets, listProviderCredentials, addProviderCredential, updateProviderCredential, deleteProviderCredential, uploadRuntimeFile, listRuntimeFiles, deleteRuntimeFile, exportRuntimeFile, runtimeFileDownloadUrl, type RuntimeFile, type SpecialistAgent, type MemoryKind, type UserMemory, type ProviderId, type ProviderPreset, type ProviderCredential, type JPAlphaMode } from "./src/api";
+import { apiConfigured, listRemoteConversations, getRemoteConversation, createRemoteConversation, appendRemoteMessage, deleteRemoteConversation, renameRemoteConversation, generateAssistantResponse, dispatchAgent, listMemories, createMemory, updateMemory, deleteMemory, listProviderPresets, listProviderCredentials, addProviderCredential, updateProviderCredential, deleteProviderCredential, uploadRuntimeFile, listRuntimeFiles, deleteRuntimeFile, exportRuntimeFile, runtimeFileDownloadUrl, listMcpApprovals, decideMcpApproval, type McpApproval, type RuntimeFile, type SpecialistAgent, type MemoryKind, type UserMemory, type ProviderId, type ProviderPreset, type ProviderCredential, type JPAlphaMode } from "./src/api";
 import { createSyncEngine, pendingCount, type SyncApi } from "./src/sync";
 import TradingScreen from "./src/TradingScreen";
 import MediaStudio from "./MediaStudio";
@@ -66,6 +66,10 @@ export default function App() {
   const [fileLibraryLoading, setFileLibraryLoading] = useState(false);
   const [fileLibraryTotals, setFileLibraryTotals] = useState({ files: 0, bytes: 0 });
   const [fileLibraryError, setFileLibraryError] = useState("");
+  const [mcpApprovalOpen, setMcpApprovalOpen] = useState(false);
+  const [mcpApprovals, setMcpApprovals] = useState<McpApproval[]>([]);
+  const [mcpApprovalLoading, setMcpApprovalLoading] = useState(false);
+  const [mcpApprovalError, setMcpApprovalError] = useState("");
   const [renameId, setRenameId] = useState<string | null>(null);
   const [renameTitle, setRenameTitle] = useState("");
   const [screen, setScreen] = useState<Screen>("auth");
@@ -382,6 +386,29 @@ export default function App() {
       .catch(() => Alert.alert("Could not share", "This conversation could not be shared."));
   };
 
+  const openMcpApprovals = async () => {
+    setMcpApprovalOpen(true); setMcpApprovalLoading(true); setMcpApprovalError("");
+    try { setMcpApprovals(await listMcpApprovals(await user!.getIdToken())); }
+    catch { setMcpApprovalError("Could not load MCP approvals. Apply the latest database migration and deploy the Worker."); }
+    finally { setMcpApprovalLoading(false); }
+  };
+
+  const handleMcpApproval = (item: McpApproval, decision: "approve" | "deny") => {
+    const message = decision === "approve"
+      ? "This will execute the external MCP tool on its connected server. Review the arguments before proceeding."
+      : "This will permanently deny this pending tool request.";
+    Alert.alert(decision === "approve" ? "Approve external action?" : "Deny tool request?", item.tool_name + "\n\n" + JSON.stringify(item.arguments).slice(0, 900) + "\n\n" + message, [
+      { text: "Cancel", style: "cancel" },
+      { text: decision === "approve" ? "Approve and execute" : "Deny", style: decision === "approve" ? "default" : "destructive", onPress: () => void (async () => {
+        if (!user) return;
+        setMcpApprovalLoading(true);
+        try { await decideMcpApproval(await user.getIdToken(), item.id, decision); setMcpApprovals(await listMcpApprovals(await user.getIdToken())); }
+        catch { setMcpApprovalError("The approval could not be completed. Refresh and check its current status before retrying."); }
+        finally { setMcpApprovalLoading(false); }
+      })() },
+    ]);
+  };
+
   const refreshFileLibrary = async () => {
     if (!user || !apiConfigured) return;
     setFileLibraryLoading(true); setFileLibraryError("");
@@ -495,6 +522,8 @@ export default function App() {
           <Pressable accessibilityRole="button" style={styles.memoryShortcut} onPress={() => setTradingOpen(true)}><Text style={styles.memoryShortcutIcon}>↗</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>Auto trading bot</Text><Text style={styles.memoryShortcutSub}>Paper scalping for forex, crypto, stocks, indices and perpetuals</Text></View><Text style={styles.arrow}>›</Text></Pressable>
           {apiConfigured && <>
             <Pressable style={styles.memoryShortcut} onPress={openFileLibrary}><Text style={styles.memoryShortcutIcon}>⇩</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>File library</Text><Text style={styles.memoryShortcutSub}>Export, download, review and delete your private files</Text></View><Text style={styles.arrow}>›</Text></Pressable>
+            <Pressable style={styles.memoryShortcut} onPress={() => void openMcpApprovals()}><Text style={styles.memoryShortcutIcon}>✓</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>MCP action approvals</Text><Text style={styles.memoryShortcutSub}>Review external tool calls before they execute</Text></View><Text style={styles.arrow}>›</Text></Pressable>
+            
             <Pressable style={styles.memoryShortcut} onPress={() => void openProviders()}><Text style={styles.memoryShortcutIcon}>⌘</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>AI provider connections</Text><Text style={styles.memoryShortcutSub}>Add multiple OpenAI, Grok, Gemini and other API keys</Text></View><Text style={styles.arrow}>›</Text></Pressable>
             <Pressable style={styles.memoryShortcut} onPress={() => void openMemory()}><Text style={styles.memoryShortcutIcon}>✧</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>Personal memory</Text><Text style={styles.memoryShortcutSub}>Review and manage what Jopearl AI remembers</Text></View><Text style={styles.arrow}>›</Text></Pressable>
           </>}
@@ -638,6 +667,25 @@ export default function App() {
               <Pressable onPress={() => void refreshFileLibrary()} style={styles.modalCancel}><Text style={styles.modalCancelText}>Refresh</Text></Pressable>
               <Pressable onPress={() => setFileLibraryOpen(false)} style={styles.modalSave}><Text style={styles.primaryText}>Done</Text></Pressable>
             </View>
+          </View>
+        </View>
+      </Modal>
+      <Modal visible={mcpApprovalOpen} transparent animationType="slide" onRequestClose={() => setMcpApprovalOpen(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalCard, styles.memoryModal]}>
+            <View style={styles.memoryHeader}><Text style={styles.modalTitle}>MCP action approvals</Text><Pressable onPress={() => setMcpApprovalOpen(false)}><Text style={styles.memoryClose}>CLOSE</Text></Pressable></View>
+            <Text style={styles.noticeText}>External MCP tool calls stay blocked until you explicitly approve them. Requests expire after 10 minutes and execute at most once.</Text>
+            {mcpApprovalLoading && <ActivityIndicator color="#9B8CFF" />}
+            {!!mcpApprovalError && <Text style={styles.error}>{mcpApprovalError}</Text>}
+            <ScrollView style={{ maxHeight: 420 }} keyboardShouldPersistTaps="handled">
+              {mcpApprovals.map(item => <View key={item.id} style={styles.conversation}>
+                <View style={styles.flex}><Text style={styles.conversationTitle}>{item.tool_name}</Text><Text style={styles.conversationMeta}>Expires {new Date(item.expires_at).toLocaleTimeString()}</Text><Text style={styles.noticeText} numberOfLines={5}>{JSON.stringify(item.arguments)}</Text>
+                  <View style={styles.modalActions}><Pressable onPress={() => handleMcpApproval(item,"deny")} style={styles.modalCancel}><Text style={styles.modalCancelText}>Deny</Text></Pressable><Pressable onPress={() => handleMcpApproval(item,"approve")} style={styles.modalSave}><Text style={styles.primaryText}>Approve</Text></Pressable></View>
+                </View>
+              </View>)}
+              {!mcpApprovalLoading && mcpApprovals.length === 0 && <Text style={styles.muted}>No pending MCP actions.</Text>}
+            </ScrollView>
+            <View style={styles.modalActions}><Pressable onPress={() => void openMcpApprovals()} style={styles.modalCancel}><Text style={styles.modalCancelText}>Refresh</Text></Pressable><Pressable onPress={() => setMcpApprovalOpen(false)} style={styles.modalSave}><Text style={styles.primaryText}>Done</Text></Pressable></View>
           </View>
         </View>
       </Modal>
