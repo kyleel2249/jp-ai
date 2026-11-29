@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import time
+from datetime import UTC, datetime
 from collections import defaultdict, deque
 from typing import Annotated
 from uuid import UUID
@@ -127,7 +128,7 @@ async def _complete(messages: list[dict[str, str]], db: AsyncSession | None = No
             usage = data.get("usage") or {}
             row = candidate.get("row")
             if row is not None:
-                row.last_used_at = __import__("datetime").datetime.now(__import__("datetime").UTC)
+                row.last_used_at = datetime.now(UTC)
             return content.strip(), payload["model"], {
                 "prompt_tokens": int(usage.get("prompt_tokens") or 0),
                 "completion_tokens": int(usage.get("completion_tokens") or 0),
@@ -166,6 +167,8 @@ async def status(user: CurrentUser, db: Database) -> dict:
     ).limit(1))).scalar_one_or_none() is not None
     status = provider_status()
     status["enabled"] = bool(get_settings().ai_enabled and (has_user_key or get_settings().ai_api_key))
+    if has_user_key and not get_settings().ai_api_key:
+        status["provider"] = "user-managed"
     status["reason"] = None if status["enabled"] else "No enabled provider key is available. Add a key or configure the server."
     status["user_managed_keys"] = has_user_key
     return status
