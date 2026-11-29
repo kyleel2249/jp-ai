@@ -99,11 +99,11 @@ def ocr(body:OCRRequest,authorization:str=Header(default="")):
                             if total>MAX_BYTES: raise HTTPException(413,"source_too_large")
                             out.write(chunk)
             except requests.RequestException: raise HTTPException(502,"source_fetch_unavailable")
-            is_pdf=src.read_bytes()[:5]==b"%PDF-"
+            with src.open("rb") as sample: is_pdf=sample.read(5)==b"%PDF-"
             pages=[]
             if is_pdf:
                 info=subprocess.run(["pdfinfo",str(src)],capture_output=True,text=True,timeout=10,check=True).stdout
-                match=re.search(r"^Pages:\\s+(\\d+)",info,re.M)
+                match=re.search(r"^Pages:\s+(\d+)",info,re.M)
                 count=int(match.group(1)) if match else 0
                 if count<1: raise HTTPException(422,"pdf_page_count_unavailable")
                 if count>body.max_pages: raise HTTPException(413,"pdf_page_limit_exceeded")
@@ -115,6 +115,6 @@ def ocr(body:OCRRequest,authorization:str=Header(default="")):
                 try:
                     text=subprocess.run(["tesseract",str(page),"stdout","-l","eng","--psm","3"],capture_output=True,text=True,timeout=25,check=True).stdout
                 except subprocess.TimeoutExpired: raise HTTPException(504,"ocr_timeout")
-                output.append(f"[Page {index}]\\n"+text[:12000])
-            return {"status":"succeeded","pages_processed":len(pages),"text":"\\n\\n".join(output)[:40000],"engine":"tesseract-ocr"}
+                output.append(f"[Page {index}]\n"+text[:12000])
+            return {"status":"succeeded","pages_processed":len(pages),"text":"\n\n".join(output)[:40000],"engine":"tesseract-ocr"}
     finally: slots.release()
