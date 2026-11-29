@@ -1,4 +1,4 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as SecureStore from "expo-secure-store";
 
 type StoredSession = {
   uid: string;
@@ -86,8 +86,8 @@ async function firebaseRequest<T>(endpoint: string, body: Record<string, string 
 }
 async function persist(record: StoredSession | null) {
   current = record;
-  if (record) await AsyncStorage.setItem(SESSION_KEY, JSON.stringify(record));
-  else await AsyncStorage.removeItem(SESSION_KEY);
+  if (record) await SecureStore.setItemAsync(SESSION_KEY, JSON.stringify(record));
+  else await SecureStore.deleteItemAsync(SESSION_KEY);
   publish();
 }
 async function refreshSession() {
@@ -116,7 +116,7 @@ async function refreshSession() {
 async function restoreSession(): Promise<SessionUser | null> {
   if (!configured) return null;
   try {
-    const raw = await AsyncStorage.getItem(SESSION_KEY);
+    const raw = await SecureStore.getItemAsync(SESSION_KEY);
     if (!raw) return null;
     current = JSON.parse(raw) as StoredSession;
     if (!current.uid || !current.refreshToken || !current.idToken) throw new Error("Invalid session");
