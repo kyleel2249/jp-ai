@@ -289,7 +289,7 @@ async def dispatch_team(payload: TeamDispatch, user: CurrentUser, db: Database) 
             agent = AGENTS[agent_id]
             prior = "\\n\\n".join(f"{r['agent']}: {r['content']}" for r in reports)
             prompt = payload.task + ("\\n\\nPrior specialist notes (unverified):\\n" + prior if prior else "")
-            content, model_name, usage = await _complete([
+            content, model_name, usage, provider_name = await _complete([
                 {"role": "system", "content": settings.ai_system_prompt + "\\n\\n" + agent["instruction"]},
                 {"role": "user", "content": prompt},
             ], db, user["uid"])
@@ -297,7 +297,7 @@ async def dispatch_team(payload: TeamDispatch, user: CurrentUser, db: Database) 
                             "model": model_name, "provider": provider_name, "usage": usage})
             for field in total:
                 total[field] += usage[field]
-        synthesis, model_name, usage = await _complete([
+        synthesis, model_name, usage, provider_name = await _complete([
             {"role": "system", "content": settings.ai_system_prompt + "\\n\\nYou are the team lead. Reconcile specialist reports, flag unresolved disagreement, and produce an actionable answer. Do not claim actions were taken."},
             {"role": "user", "content": "Task:\\n" + payload.task + "\\n\\nTeam reports:\\n" +
              "\\n\\n".join(f"{r['name']}:\\n{r['content']}" for r in reports)},
@@ -310,7 +310,7 @@ async def dispatch_team(payload: TeamDispatch, user: CurrentUser, db: Database) 
         assistant = None
         if payload.conversation_id:
             assistant = Message(conversation_id=payload.conversation_id, user_id=user["uid"],
-                role="assistant", content=synthesis, model_provider=settings.ai_provider,
+                role="assistant", content=synthesis, model_provider=provider_name,
                 model_name=model_name, token_usage=total)
             db.add(assistant)
         await db.commit()
@@ -385,7 +385,7 @@ async def dispatch(payload: AgentDispatch, user: CurrentUser, db: Database) -> d
     db.add(execution)
     await db.commit()
     try:
-        content, model_name, usage = await _complete([
+        content, model_name, usage, provider_name = await _complete([
             {"role": "system", "content": settings.ai_system_prompt + "\n\n" + agent["instruction"]},
             {"role": "user", "content": payload.task},
         ], db, user["uid"])
@@ -399,7 +399,7 @@ async def dispatch(payload: AgentDispatch, user: CurrentUser, db: Database) -> d
                 user_id=user["uid"],
                 role="assistant",
                 content=content,
-                model_provider=settings.ai_provider,
+                model_provider=provider_name,
                 model_name=model_name,
                 token_usage=usage,
             )
