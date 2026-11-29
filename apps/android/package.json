@@ -26,5 +26,6 @@
   },
   "engines": {
     "node": ">=22.13.0"
-  }
+  },
+  "description": "Jopearl AI Android application"
 }
