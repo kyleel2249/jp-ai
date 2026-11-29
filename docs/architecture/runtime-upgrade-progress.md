@@ -152,3 +152,17 @@ Interactive computer-use (click/type/screenshots/persistent sessions), MCP OAuth
 - Workflow actions remain deliberately allowlisted to JP-Alpha task steps; arbitrary external side effects, broker actions and unreviewed MCP execution are not run by the scheduler.
 - Interactive persistent browser sessions and user handoff are not yet implemented. Browser Run remains guarded read-only page rendering.
 - Live bid/ask FX from multiple broker venues, streaming FX, live audio/video, generative video-provider integration and fully inline multimodal Android chat remain outstanding. Existing public FX sources are daily reference-rate cross-checks only.
+
+
+### Further media, browser and market integrations
+- Added an isolated Playwright browser worker with per-user in-memory sessions, two-session per-user cap, short TTL, HTTPS host allowlist, blocked downloads/service workers, screenshot capture, action API and explicit approval handoff for button/submit-like clicks. The Cloudflare Worker now proxies session create/inspect/action/handoff/approve/close calls using its Firebase-authenticated user ID.
+- Added OCI Compose/Caddy routing and GHCR build workflow for the browser worker. Sessions are intentionally ephemeral: a container restart loses them; durable browser storage-state recovery is not implemented.
+- Added FFmpeg video-to-audio extraction (bounded to 120 seconds and 2 MiB output) and a Worker route that sends the extracted audio to Cloudflare Whisper for video transcription. Audio/video transcription remains opt-in via `AI_AUDIO_TRANSCRIPTION_ENABLED`.
+- Added a gated Replicate video-generation adapter. It creates asynchronous predictions, stores prediction IDs in D1, polls job status, downloads validated Replicate-hosted output and stores private video assets in R2. It is disabled unless `MEDIA_VIDEO_ENABLED=true`, a Replicate API token and a 64-character model version are configured. One user video per UTC day and three global video jobs per UTC day are enforced. Provider usage may incur charges.
+- Added optional OANDA pricing and Twelve Data quote adapters at `GET /api/v1/markets/fx/venues`. Both provider credentials are required for a true two-venue cross-check. The endpoint reports quote age and venue spread and always returns `trading_eligible:false`; it does not place orders.
+
+### Additional configuration required
+- OCI deployment secret `OCI_RENDERER_ENV` must include `RENDERER_DOMAIN`, `BROWSER_DOMAIN`, `RENDERER_BEARER_TOKEN`, `BROWSER_BEARER_TOKEN`, `BROWSER_ALLOWED_HOSTS`, and the R2 S3 credentials.
+- Cloudflare Worker: vars `MEDIA_RENDER_SECONDARY_URL`, `BROWSER_WORKER_URL`; secrets `MEDIA_RENDER_TOKEN`, `BROWSER_WORKER_TOKEN`.
+- Multi-venue FX: secrets `FX_OANDA_API_TOKEN`, `FX_OANDA_ACCOUNT_ID`, `FX_TWELVEDATA_API_KEY`; var `FX_OANDA_ENV=practice` unless a separate reviewed production decision is made.
+- Video generation: secret `REPLICATE_API_TOKEN`, var `REPLICATE_VIDEO_MODEL_VERSION`, and explicit `MEDIA_VIDEO_ENABLED=true` only after cost review.
