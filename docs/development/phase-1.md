@@ -9,14 +9,15 @@
 - FastAPI service with liveness and dependency readiness endpoints.
 - Firebase ID-token verification with fail-closed protected identity and conversation endpoints.
 - Authenticated Android API client sends Firebase ID tokens as Bearer tokens when an API base URL is configured.
-- User-scoped conversation list, create, retrieve, append-message and delete endpoints.
+- User-scoped conversation list, create, retrieve, rename, append-message and delete endpoints.
 - Local per-user conversation persistence for offline use; remote sync is optional until a compliant API host is selected.
 - Async SQLAlchemy persistence foundation and Alembic schema migration.
 - PostgreSQL/pgvector models for profiles, conversations, messages, attachments, memories, agent executions, tool permissions, audit events and idempotency keys.
 - Redis connection/readiness foundation and local-only Compose services.
 - Request correlation IDs and configurable CORS allowlist.
 - Backend, Android and strict zero-billing policy CI workflows.
-- Reproducible npm dependency manifest with an automated lockfile refresh workflow.
+- Reproducible npm dependency manifest with a committed lockfile; modular Firebase app/auth packages avoid pulling unused Firestore/gRPC dependencies.
+- npm peer-resolution configuration documents Firebase's older optional AsyncStorage peer range while using the Expo-supported AsyncStorage v2 API.
 - Cloud Android release-variant APK workflow with packaged JavaScript bundle verification.
 - Jopearl AI web favicon, Android launcher icon and native splash-screen configuration.
 
