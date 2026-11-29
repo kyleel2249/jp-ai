@@ -14,7 +14,7 @@ from app.api.routes import router
 from app.core.config import get_settings
 from app.core.http import clean_request_id
 from app.core.ratelimit import SlidingWindowLimiter
-from app.db.session import close_database, database_is_ready
+from app.db.session import close_database, database_is_ready, database_schema_is_ready
 from app.trading.worker import run_worker
 
 settings = get_settings()
@@ -98,8 +98,11 @@ async def health() -> dict[str, str]:
 
 @app.get("/ready", tags=["operations"])
 async def readiness() -> dict[str, str]:
+    database_ok = await database_is_ready()
+    migrations_ok = await database_schema_is_ready() if database_ok else False
     checks = {
-        "database": "ok" if await database_is_ready() else "unavailable",
+        "database": "ok" if database_ok else "unavailable",
+        "migrations": "ok" if migrations_ok else "pending_or_unavailable",
         "redis": "not_configured",
     }
     if settings.redis_url:
@@ -111,6 +114,6 @@ async def readiness() -> dict[str, str]:
             checks["redis"] = "unavailable"
         finally:
             await client.aclose()
-    if checks["database"] != "ok" or checks["redis"] == "unavailable":
+    if checks["database"] != "ok" or checks["migrations"] != "ok" or checks["redis"] == "unavailable":
         raise HTTPException(status_code=503, detail={"status": "not_ready", "checks": checks})
     return {"status": "ready", **checks}
