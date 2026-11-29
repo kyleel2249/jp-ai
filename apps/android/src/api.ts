@@ -222,4 +222,7 @@ export async function setRuntimeSkill(token:string,id:string,enabled:boolean){re
 export async function getRuntimeStatus(token:string){return request(token,"/runtime/status");}
 export async function createMcpConnection(token:string,data:{name:string;server_url:string;bearer_token?:string}){return request(token,"/runtime/mcp",{method:"POST",body:JSON.stringify(data)});}
 export async function listMcpConnections(token:string){const r=await request<{items:any[]}>(token,"/runtime/mcp");return r?.items??[];}
+export type McpApproval={id:string;connection_id:string;tool_name:string;arguments:Record<string,unknown>;status:string;requested_at:string;expires_at:string};
+export async function listMcpApprovals(token:string){const r=await request<{items:McpApproval[]}>(token,"/runtime/mcp/approvals");return r?.items??[];}
+export async function decideMcpApproval(token:string,id:string,decision:"approve"|"deny"){return request(token,"/runtime/mcp/approvals/"+encodeURIComponent(id),{method:"POST",body:JSON.stringify({decision})},60000);}
 export async function callMcp(token:string,id:string,action:"tools"|"resources"|"read-resource"|"prompts",data:Record<string,unknown>={}){return request(token,"/runtime/mcp/"+encodeURIComponent(id)+"/"+action,{method:"POST",body:JSON.stringify(data)},30000);}
