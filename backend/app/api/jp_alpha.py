@@ -126,13 +126,13 @@ async def jp_alpha_status(user: CurrentUser, db: Database) -> dict:
         "model": "JP-Alpha",
         "version": "1.0.0",
         "identity": "Jopearl AI Unified Intelligence",
-        "enabled": bool(settings.ai_enabled and providers),
+        "enabled": bool(settings.ai_enabled and engines),
         "engine_count": len(engines),
         "engines": engines,
         "workforce_count": len(WORKFORCE),
         "workforce": WORKFORCE,
         "modes": ["auto", "fast", "deep", "consensus"],
-        "reason": None if settings.ai_enabled and providers else
+        "reason": None if settings.ai_enabled and engines else
             "JP-Alpha is ready in the app, but inference requires AI_ENABLED=true and at least one enabled provider key.",
     }
 
