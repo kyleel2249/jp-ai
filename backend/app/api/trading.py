@@ -330,8 +330,9 @@ async def analyze_indicators(payload: IndicatorRequest, user: Writer) -> dict:
             }
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    aligned = sum(1 for report in confirmations.values()
-                  if report["trend"] == result["trend"] and result["trend"] != "mixed")
+    aligned = sum(1 for interval, report in confirmations.items()
+                  if interval != payload.interval and report["trend"] == result["trend"]
+                  and result["trend"] != "mixed")
     result["multi_timeframe"] = {
         "confirmations": confirmations,
         "aligned_timeframes": aligned,
