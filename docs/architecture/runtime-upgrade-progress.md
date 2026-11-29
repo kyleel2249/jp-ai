@@ -59,7 +59,7 @@ Updated: 2026-11-29
 
 ## Verification status
 
-- Worker typecheck and all 106 tests passed on commit `d412129558674fc1797c3c4aa6849a4eba8736fc` (run `46306548669`). Coverage includes PDF/Office extraction, compressed ZIP/PDF handling, Vectorize filtering and deletion, dispatcher retries/approval/traces, sandbox file-mount isolation, vision/audio gates and order-flow/slippage.
+- Worker typecheck and all 109 tests passed on commit `24250b9e8f14002473d2894e67fd43bdcb9b3ae7` (run `46308276993`), including three workflow-engine regression tests. Coverage includes PDF/Office extraction, compressed ZIP/PDF handling, Vectorize filtering and deletion, dispatcher retries/approval/traces, sandbox file-mount isolation, vision/audio gates and order-flow/slippage.
 - Android App CI passed on the sandbox file-mount UI commit `5f51f0e69ba20c22c4b4cf6a2e4b39e5842f5cbb`; later trading-screen and trace-dashboard Android CI runs also passed.
 - Android APK build run `46306409169` was still in progress at the last check; no installable APK artifact is claimed until that workflow completes.
 - D1 migrations 0009 and 0010, Vectorize provisioning and Browser Run activation still require the Cloudflare deployment workflow.
