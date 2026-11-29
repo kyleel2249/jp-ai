@@ -230,3 +230,6 @@ export type McpApproval={id:string;connection_id:string;tool_name:string;argumen
 export async function listMcpApprovals(token:string){const r=await request<{items:McpApproval[]}>(token,"/runtime/mcp/approvals");return r?.items??[];}
 export async function decideMcpApproval(token:string,id:string,decision:"approve"|"deny"){return request(token,"/runtime/mcp/approvals/"+encodeURIComponent(id),{method:"POST",body:JSON.stringify({decision})},60000);}
 export async function callMcp(token:string,id:string,action:"tools"|"resources"|"read-resource"|"prompts",data:Record<string,unknown>={}){return request(token,"/runtime/mcp/"+encodeURIComponent(id)+"/"+action,{method:"POST",body:JSON.stringify(data)},30000);}
+
+export type VectorizeReindexResult={indexed:number;scanned:number;next_cursor:string|null;complete:boolean};
+export async function reindexVectorKnowledge(token:string,cursor?:string){const r=await request<VectorizeReindexResult>(token,"/runtime/files/reindex-vectorize",{method:"POST",body:JSON.stringify({cursor})},60000);if(!r)throw new ApiError(503);return r;}
