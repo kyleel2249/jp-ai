@@ -153,3 +153,39 @@ def extract_audio(body:ExtractAudioRequest,authorization:str=Header(default=""))
             import base64
             return {"status":"succeeded","audio_base64":base64.b64encode(audio).decode("ascii"),"mime_type":"audio/mpeg","duration_limit_seconds":body.duration_seconds,"size_bytes":len(audio)}
     finally: slots.release()
+
+class OCRUploadRequest(BaseModel):
+    filename:str=Field(min_length=1,max_length=180)
+    mime_type:str=Field(min_length=3,max_length=100)
+    data_base64:str=Field(min_length=16,max_length=12000000)
+    max_pages:int=Field(default=8,ge=1,le=12)
+
+@app.post("/v1/ocr/upload")
+def ocr_upload(body:OCRUploadRequest,authorization:str=Header(default="")):
+    authorized(authorization)
+    if not slots.acquire(blocking=False): raise HTTPException(429,"renderer_busy")
+    try:
+        import base64
+        try: raw=base64.b64decode(body.data_base64,validate=True)
+        except Exception: raise HTTPException(422,"invalid_base64_document")
+        if not raw or len(raw)>8*1024*1024: raise HTTPException(413,"ocr_upload_size_limit")
+        is_pdf=raw[:5]==b"%PDF-"
+        if not is_pdf and body.mime_type not in ("image/jpeg","image/png","image/webp"): raise HTTPException(422,"unsupported_ocr_upload_type")
+        with tempfile.TemporaryDirectory(prefix="jp-ocr-upload-") as tmp:
+            src=Path(tmp)/("input.pdf" if is_pdf else "input.img")
+            src.write_bytes(raw)
+            if is_pdf:
+                info=subprocess.run(["pdfinfo",str(src)],capture_output=True,text=True,timeout=10,check=True).stdout
+                match=re.search(r"^Pages:\\s+(\\d+)",info,re.M);count=int(match.group(1)) if match else 0
+                if count<1: raise HTTPException(422,"pdf_page_count_unavailable")
+                if count>body.max_pages: raise HTTPException(413,"pdf_page_limit_exceeded")
+                subprocess.run(["pdftoppm","-f","1","-l",str(body.max_pages),"-r","150","-png",str(src),str(Path(tmp)/"page")],capture_output=True,timeout=90,check=True)
+                pages=sorted(Path(tmp).glob("page-*.png"))
+            else: pages=[src]
+            output=[]
+            for index,page in enumerate(pages,1):
+                try: text=subprocess.run(["tesseract",str(page),"stdout","-l","eng","--psm","3"],capture_output=True,text=True,timeout=25,check=True).stdout
+                except subprocess.TimeoutExpired: raise HTTPException(504,"ocr_timeout")
+                output.append(f"[Page {index}]\\n"+text[:12000])
+            return {"status":"succeeded","pages_processed":len(pages),"text":"\\n\\n".join(output)[:40000],"engine":"tesseract-ocr"}
+    finally: slots.release()
