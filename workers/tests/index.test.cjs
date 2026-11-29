@@ -11,7 +11,7 @@ async function token(claimOverrides={},tamper=false){
  const claims=b64(JSON.stringify({aud:project,iss:"https://securetoken.google.com/"+project,sub:"firebase-user-1",iat:now,exp:now+3600,auth_time:now,email:"user@example.test",email_verified:true,...claimOverrides}));
  const input=header+"."+claims;
  const signature=Buffer.from(await crypto.subtle.sign("RSASSA-PKCS1-v1_5",privateKey,enc.encode(input))).toString("base64url");
- return input+"."+(tamper?signature.slice(0,-1)+(signature.endsWith("A")?"B":"A"):signature);
+ const altered=signature.slice(0,8)+(signature[8]==="A"?"B":"A")+signature.slice(9);\n return input+"."+(tamper?altered:signature);
 }
 test("Firebase ID tokens are verified and invalid or expired tokens fail closed",async()=>{
  const pair=await crypto.subtle.generateKey({name:"RSASSA-PKCS1-v1_5",modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:"SHA-256"},true,["sign","verify"]);
