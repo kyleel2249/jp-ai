@@ -16,7 +16,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: jp-ai-android-apk-main-v4
+  group: jp-ai-android-apk-main-v5
   cancel-in-progress: false
 jobs:
   build:
@@ -128,9 +128,11 @@ jobs:
       - name: Generate native Android project
         working-directory: apps/android
         run: npx expo prebuild --platform android --non-interactive --clean
+      - name: Configure Gradle dependency cache
+        uses: gradle/actions/setup-gradle@v4
       - name: Build self-contained release APK
         working-directory: apps/android/android
-        run: ./gradlew --no-daemon --stacktrace assembleRelease
+        run: ./gradlew --no-daemon --stacktrace --console=plain assembleRelease
       - name: Verify APK includes offline JavaScript bundle
         working-directory: apps/android
         run: |
