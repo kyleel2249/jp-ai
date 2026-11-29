@@ -52,4 +52,4 @@ def test_domain_workforce_profiles_are_dispatchable():
     }
     assert expected.issubset(AGENTS)
     assert all(AGENTS[agent]["instruction"] for agent in expected)
-    assert len(AGENTS) == 40
+    assert len(AGENTS) == 44
