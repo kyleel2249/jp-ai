@@ -36,7 +36,7 @@ async function renderPublicPage(env:Env,user:string,raw:string){
   const page=await browser.newPage();page.setDefaultNavigationTimeout(15000);
   const response=await page.goto(target.toString(),{waitUntil:"networkidle2",timeout:15000});
   if(response&&response.status()>=400)throw Error("browser_http_"+response.status());
-  const result=await page.evaluate(()=>({title:document.title,url:location.href,description:document.querySelector('meta[name="description"]')?.getAttribute("content")||"",text:document.body?.innerText||"",links:Array.from(document.querySelectorAll("a[href]")).slice(0,30).map(a=>({text:(a.textContent||"").trim().slice(0,120),href:(a as HTMLAnchorElement).href})).filter(a=>a.href.startsWith("https://"))}));
+  const result=await page.evaluate(()=>{const d=(globalThis as any).document,l=(globalThis as any).location,anchors=Array.from(d.querySelectorAll("a[href]")) as any[];return {title:d.title,url:l.href,description:d.querySelector('meta[name="description"]')?.getAttribute("content")||"",text:d.body?.innerText||"",links:anchors.slice(0,30).map(a=>({text:(a.textContent||"").trim().slice(0,120),href:a.href})).filter(a=>a.href.startsWith("https://"))}});
   const output={title:str(result.title,300),url:str(result.url,2048),description:str(result.description,1000),text:str(result.text,22000),links:result.links.slice(0,20)};
   await audit(env,user,"browser_render",{url:target.toString(),final_url:output.url},"succeeded","Read-only guarded Chromium page rendering");
   return output;
