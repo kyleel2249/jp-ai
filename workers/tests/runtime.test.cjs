@@ -148,3 +148,30 @@ test("image vision cannot read another user's image",async()=>{
  const result=await response.json();
  assert.equal(result.detail,"file_not_found");
 });
+
+test("private audio transcription uses Whisper and returns text and captions",async()=>{
+ const fileId="55555555-5555-4555-8555-555555555555";
+ const row={id:fileId,filename:"voice.webm",mime_type:"audio/webm",size_bytes:4,storage_key:"users/user-a/voice"};
+ let modelInput;
+ const database={prepare(){return {bind(){return this;},async first(){return row;},async run(){return {success:true};}}}};
+ const bucket={async get(){return {arrayBuffer:async()=>new Uint8Array([1,2,3,4]).buffer};}};
+ const response=await handleRuntimeApi(new Request("https://worker.test/api/v1/runtime/files/"+fileId+"/transcribe",{method:"POST",headers:{"content-type":"application/json"},body:"{}"}),{DB:database,MEDIA_BUCKET:bucket,AI_AUDIO_TRANSCRIPTION_ENABLED:"true",AI:{run:async(model,input)=>{assert.equal(model,"@cf/openai/whisper-large-v3-turbo");modelInput=input;return {text:"Hello from Jopearl.",word_count:3,vtt:"WEBVTT"};}}},{sub:"user-a"},new Headers());
+ const result=await response.json();
+ assert.equal(response.status,200);
+ assert.equal(result.text,"Hello from Jopearl.");
+ assert.equal(result.vtt,"WEBVTT");
+ assert.ok(modelInput.audio.length>0);
+});
+test("audio transcription is disabled by default and does not call Workers AI",async()=>{
+ let called=false;
+ const response=await handleRuntimeApi(new Request("https://worker.test/api/v1/runtime/files/55555555-5555-4555-8555-555555555555/transcribe",{method:"POST",headers:{"content-type":"application/json"},body:"{}"}),{DB:db(),AI:{run:async()=>{called=true;return {text:"no"};}}},{sub:"user-a"},new Headers());
+ assert.equal(response.status,503);
+ assert.equal(called,false);
+});
+test("audio transcription cannot read another user's private file",async()=>{
+ const database={prepare(){return {bind(){return this;},async first(){return null;}}}};
+ const response=await handleRuntimeApi(new Request("https://worker.test/api/v1/runtime/files/55555555-5555-4555-8555-555555555555/transcribe",{method:"POST",headers:{"content-type":"application/json"},body:"{}"}),{DB:database,MEDIA_BUCKET:{get:async()=>null},AI_AUDIO_TRANSCRIPTION_ENABLED:"true",AI:{run:async()=>({text:"should not run"})}},{sub:"user-b"},new Headers());
+ assert.equal(response.status,422);
+ const result=await response.json();
+ assert.equal(result.detail,"file_not_found");
+});
