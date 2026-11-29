@@ -21,6 +21,7 @@
     "src/runtime.ts",
     "src/workflow-api.ts",
     "src/fx.ts",
-    "src/workflow-evaluator.ts"
+    "src/workflow-evaluator.ts",
+    "src/mcp-oauth.ts"
   ]
 }
