@@ -1,0 +1,30 @@
+name: Build and publish Jopearl media renderer
+on:
+  push:
+    branches: [main]
+    paths:
+      - "services/media-renderer/**"
+      - ".github/workflows/media-renderer.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+concurrency:
+  group: jopearl-media-renderer-image
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: services/media-renderer
+          push: true
+          tags: ghcr.io/${{ github.repository }}-media-renderer:latest
