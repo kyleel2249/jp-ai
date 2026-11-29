@@ -24,7 +24,7 @@ export interface Env {
   MEDIA_VIDEO_ENABLED?: string;
   AI_VISION_ENABLED?: string;
   AI_AUDIO_TRANSCRIPTION_ENABLED?: string;
-  BROWSER?: Fetcher;
+  BROWSER?: Fetcher;\n  VECTORIZE?: { upsert(vectors: Array<{id:string;values:number[];metadata?:Record<string,string|number|boolean>}>): Promise<unknown>; query(vector:number[],options?:{topK?:number;filter?:Record<string,unknown>;returnMetadata?:"all"|"indexed"|"none"}): Promise<{matches?:Array<{id:string;score?:number;metadata?:Record<string,unknown>}>}>; deleteByIds?(ids:string[]):Promise<unknown> };
   OPENAI_API_KEY?: string; GROQ_API_KEY?: string; GEMINI_API_KEY?: string;
   XAI_API_KEY?: string; ANTHROPIC_API_KEY?: string; DEEPSEEK_API_KEY?: string;
   MISTRAL_API_KEY?: string; OPENROUTER_API_KEY?: string;
