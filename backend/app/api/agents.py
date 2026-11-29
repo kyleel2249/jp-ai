@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.ai import _complete
+from app.api.conversations import _owned_conversation
 from app.core.config import get_settings
 from app.db.models import AgentExecution
 from app.db.session import get_db_session
@@ -68,6 +69,8 @@ async def list_agents(_: CurrentUser) -> dict:
 async def dispatch(payload: AgentDispatch, user: CurrentUser, db: Database) -> dict:
     settings = get_settings()
     agent = AGENTS[payload.agent]
+    if payload.conversation_id is not None:
+        await _owned_conversation(db, payload.conversation_id, user["uid"])
     execution = AgentExecution(
         user_id=user["uid"],
         conversation_id=payload.conversation_id,
@@ -76,7 +79,7 @@ async def dispatch(payload: AgentDispatch, user: CurrentUser, db: Database) -> d
         input_json={"task": payload.task},
     )
     db.add(execution)
-    await db.flush()
+    await db.commit()
     try:
         content, model_name, usage = await _complete([
             {"role": "system", "content": settings.ai_system_prompt + "\n\n" + agent["instruction"]},
