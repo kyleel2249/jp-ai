@@ -89,6 +89,7 @@ export default function App() {
   const [sandboxCode, setSandboxCode] = useState("print(1 + 1)");
   const [sandboxResult, setSandboxResult] = useState("");
   const [sandboxLoading, setSandboxLoading] = useState(false);
+  const [sandboxFileIds,setSandboxFileIds]=useState<string[]>([]);
   const [renameId, setRenameId] = useState<string | null>(null);
   const [renameTitle, setRenameTitle] = useState("");
   const [screen, setScreen] = useState<Screen>("auth");
@@ -418,8 +419,8 @@ export default function App() {
     if (!user || !sandboxCode.trim() || sandboxLoading) return;
     setSandboxLoading(true); setSandboxResult("");
     try {
-      const result = await runCodeInterpreter(await user.getIdToken(), sandboxLanguage, sandboxCode);
-      setSandboxResult([result.stdout, result.stderr, result.result ? "Result: " + result.result : ""].filter(Boolean).join("\n\n") || "(No output)");
+      const result = await runCodeInterpreter(await user.getIdToken(), sandboxLanguage, sandboxCode, sandboxFileIds);
+      setSandboxResult([result.stdout, result.stderr, result.result ? "Result: " + result.result : "",result.mounted_files?.length?"Mounted files: "+result.mounted_files.join(", "):""].filter(Boolean).join("\n\n") || "(No output)");
     } catch (error) {
       const status = (error as { status?: number })?.status;
       setSandboxResult(status === 503
@@ -633,7 +634,7 @@ export default function App() {
           <Pressable accessibilityRole="button" style={styles.memoryShortcut} onPress={() => setAgentOpsOpen(true)}><Text style={styles.memoryShortcutIcon}>⌁</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>JP-Alpha operations</Text><Text style={styles.memoryShortcutSub}>Durable agent jobs, approvals, traces and evaluation metrics</Text></View><Text style={styles.arrow}>›</Text></Pressable>
           <Pressable accessibilityRole="button" style={styles.memoryShortcut} onPress={() => setTradingOpen(true)}><Text style={styles.memoryShortcutIcon}>↗</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>Auto trading bot</Text><Text style={styles.memoryShortcutSub}>Paper scalping for forex, crypto, stocks, indices and perpetuals</Text></View><Text style={styles.arrow}>›</Text></Pressable>
           {apiConfigured && <>
-            <Pressable style={styles.memoryShortcut} onPress={() => { setSandboxOpen(true); setSandboxResult(""); }}><Text style={styles.memoryShortcutIcon}>⌘</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>Python / JavaScript sandbox</Text><Text style={styles.memoryShortcutSub}>Run isolated code and export the output</Text></View><Text style={styles.arrow}>›</Text></Pressable>
+            <Pressable style={styles.memoryShortcut} onPress={() => { setSandboxOpen(true); setSandboxResult(""); setSandboxFileIds([]); void refreshFileLibrary(); }}><Text style={styles.memoryShortcutIcon}>⌘</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>Python / JavaScript sandbox</Text><Text style={styles.memoryShortcutSub}>Run isolated code and export the output</Text></View><Text style={styles.arrow}>›</Text></Pressable>
             <Pressable style={styles.memoryShortcut} onPress={openFileLibrary}><Text style={styles.memoryShortcutIcon}>⇩</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>File library</Text><Text style={styles.memoryShortcutSub}>Export, download, review and delete your private files</Text></View><Text style={styles.arrow}>›</Text></Pressable>
             <Pressable style={styles.memoryShortcut} onPress={() => void openMcpApprovals()}><Text style={styles.memoryShortcutIcon}>✓</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>MCP action approvals</Text><Text style={styles.memoryShortcutSub}>Review external tool calls before they execute</Text></View><Text style={styles.arrow}>›</Text></Pressable>
             
@@ -836,11 +837,16 @@ export default function App() {
         <View style={styles.modalBackdrop}>
           <View style={[styles.modalCard,styles.memoryModal]}>
             <View style={styles.memoryHeader}><Text style={styles.modalTitle}>Isolated code interpreter</Text><Pressable onPress={() => setSandboxOpen(false)}><Text style={styles.memoryClose}>CLOSE</Text></Pressable></View>
-            <Text style={styles.noticeText}>Disposable Chromium sandbox · 25-second limit · no host files, secrets or external network. Python loads Pyodide from jsDelivr.</Text>
+            <Text style={styles.noticeText}>Disposable Chromium sandbox · 25-second limit · no host files, secrets or external network. Select up to three indexed private files; only extracted text copies are mounted in an ephemeral workspace.</Text>
             <View style={styles.modalActions}>
               <Pressable onPress={() => {setSandboxLanguage("python");setSandboxCode("print(1 + 1)");setSandboxResult("");}} style={[styles.modalCancel,sandboxLanguage==="python"&&styles.modalSave]}><Text style={sandboxLanguage==="python"?styles.primaryText:styles.modalCancelText}>Python</Text></Pressable>
               <Pressable onPress={() => {setSandboxLanguage("javascript");setSandboxCode('console.log("Hello from Jopearl");\n2 + 2');setSandboxResult("");}} style={[styles.modalCancel,sandboxLanguage==="javascript"&&styles.modalSave]}><Text style={sandboxLanguage==="javascript"?styles.primaryText:styles.modalCancelText}>JavaScript</Text></Pressable>
             </View>
+            <Text style={styles.noticeText}>Optional read-only source mounts ({sandboxFileIds.length}/3)</Text>
+            <ScrollView style={{maxHeight:110}}>
+              {runtimeFiles.filter(file=>file.status==="indexed").slice(0,12).map(file=><Pressable key={file.id} onPress={()=>setSandboxFileIds(current=>current.includes(file.id)?current.filter(id=>id!==file.id):current.length<3?[...current,file.id]:current)} style={{paddingVertical:6,borderBottomWidth:1,borderBottomColor:"#303654"}}><Text style={styles.noticeText}>{sandboxFileIds.includes(file.id)?"☑":"□"} {file.filename}</Text></Pressable>)}
+              {!runtimeFiles.some(file=>file.status==="indexed")&&<Text style={styles.muted}>Upload and index files in the private file library to mount them here.</Text>}
+            </ScrollView>
             <TextInput value={sandboxCode} onChangeText={setSandboxCode} multiline autoCapitalize="none" autoCorrect={false} spellCheck={false} placeholder="Enter Python or JavaScript code" placeholderTextColor="#777D9A" style={[styles.field,{height:180,paddingTop:12,textAlignVertical:"top",fontFamily:"monospace"}]} />
             <Pressable onPress={() => void executeSandboxCode()} disabled={sandboxLoading||!sandboxCode.trim()} style={[styles.primary,(sandboxLoading||!sandboxCode.trim())&&styles.disabled]}><Text style={styles.primaryText}>{sandboxLoading?"Running…":"Run code"}</Text></Pressable>
             {sandboxLoading && <ActivityIndicator color="#9B8CFF" />}
