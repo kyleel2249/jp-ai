@@ -27,19 +27,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22.13.0"
-      - run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
-      - name: Install Expo splash-screen config plugin
-        run: npx expo install expo-splash-screen
-      - name: Generate Android icon and splash PNG assets
-        run: |
-          python -m pip install --disable-pip-version-check --quiet CairoSVG==2.7.1
-          python - <<'PY'
-          import cairosvg
-          cairosvg.svg2png(url="assets/favicon.svg", write_to="assets/jopearl-icon.png", output_width=1024, output_height=1024)
-          cairosvg.svg2png(url="assets/favicon.svg", write_to="assets/jopearl-splash.png", output_width=512, output_height=512)
-          PY
-          test -s assets/jopearl-icon.png
-          test -s assets/jopearl-splash.png
+      - run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - run: npm ci
       - name: Audit dependencies (fail on high or critical)
         run: npm audit --audit-level=high
       - run: npx expo install --check
