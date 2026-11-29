@@ -193,3 +193,16 @@ test("code interpreter rejects unsupported languages and oversized source before
  await assert.rejects(()=>executeRuntimeTool({DB:db()},"user-a","code_interpreter",{language:"ruby",code:"puts 1"}),/unsupported_language/);
  await assert.rejects(()=>executeRuntimeTool({DB:db()},"user-a","code_interpreter",{language:"javascript",code:"x".repeat(15001)}),/code_size_limit/);
 });
+
+test("sandbox execute API routes to the isolated interpreter and fails closed without Browser Run",async()=>{
+ const response=await handleRuntimeApi(new Request("https://worker.test/api/v1/runtime/sandbox/execute",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({language:"python",code:"print(2 + 2)"})}),{DB:db()},{sub:"user-a"},new Headers());
+ assert.equal(response.status,503);
+ const result=await response.json();
+ assert.equal(result.detail,"sandbox_unavailable");
+});
+test("sandbox execute API rejects oversized source without truncating it",async()=>{
+ const response=await handleRuntimeApi(new Request("https://worker.test/api/v1/runtime/sandbox/execute",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({language:"javascript",code:"x".repeat(15001)})}),{DB:db()},{sub:"user-a"},new Headers());
+ assert.equal(response.status,413);
+ const result=await response.json();
+ assert.equal(result.detail,"code_size_limit");
+});
