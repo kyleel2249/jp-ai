@@ -73,3 +73,48 @@ def render(body:RenderRequest,authorization:str=Header(default="")):
             s3.upload_file(str(dst),BUCKET,body.output_key,ExtraArgs={"ContentType":"video/mp4","CacheControl":"private, no-store"})
             return {"status":"succeeded","output_key":body.output_key,"mime_type":"video/mp4","size_bytes":size,"duration_limit_seconds":duration}
     finally: slots.release()
+
+class OCRRequest(BaseModel):
+    source_url:str=Field(min_length=12,max_length=4096)
+    max_pages:int=Field(default=8,ge=1,le=12)
+
+@app.post("/v1/ocr")
+def ocr(body:OCRRequest,authorization:str=Header(default="")):
+    authorized(authorization)
+    if not ALLOWED: raise HTTPException(503,"ocr_source_allowlist_unconfigured")
+    source_allowed(body.source_url)
+    if not slots.acquire(blocking=False): raise HTTPException(429,"renderer_busy")
+    try:
+        with tempfile.TemporaryDirectory(prefix="jp-ocr-") as tmp:
+            src=Path(tmp)/"input"
+            try:
+                with requests.get(body.source_url,stream=True,timeout=(5,25),allow_redirects=False) as response:
+                    if response.status_code!=200: raise HTTPException(502,"source_download_failed")
+                    if int(response.headers.get("content-length","0") or 0)>MAX_BYTES: raise HTTPException(413,"source_too_large")
+                    total=0
+                    with src.open("wb") as out:
+                        for chunk in response.iter_content(1024*1024):
+                            if not chunk: continue
+                            total+=len(chunk)
+                            if total>MAX_BYTES: raise HTTPException(413,"source_too_large")
+                            out.write(chunk)
+            except requests.RequestException: raise HTTPException(502,"source_fetch_unavailable")
+            is_pdf=src.read_bytes()[:5]==b"%PDF-"
+            pages=[]
+            if is_pdf:
+                info=subprocess.run(["pdfinfo",str(src)],capture_output=True,text=True,timeout=10,check=True).stdout
+                match=re.search(r"^Pages:\\s+(\\d+)",info,re.M)
+                count=int(match.group(1)) if match else 0
+                if count<1: raise HTTPException(422,"pdf_page_count_unavailable")
+                if count>body.max_pages: raise HTTPException(413,"pdf_page_limit_exceeded")
+                subprocess.run(["pdftoppm","-f","1","-l",str(body.max_pages),"-r","150","-png",str(src),str(Path(tmp)/"page")],capture_output=True,timeout=90,check=True)
+                pages=sorted(Path(tmp).glob("page-*.png"))
+            else: pages=[src]
+            output=[]
+            for index,page in enumerate(pages,1):
+                try:
+                    text=subprocess.run(["tesseract",str(page),"stdout","-l","eng","--psm","3"],capture_output=True,text=True,timeout=25,check=True).stdout
+                except subprocess.TimeoutExpired: raise HTTPException(504,"ocr_timeout")
+                output.append(f"[Page {index}]\\n"+text[:12000])
+            return {"status":"succeeded","pages_processed":len(pages),"text":"\\n\\n".join(output)[:40000],"engine":"tesseract-ocr"}
+    finally: slots.release()
