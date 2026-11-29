@@ -14,6 +14,8 @@ const FEATURES = [
 {id:"image_vision",name:"Image tools and visual question answering",state:"partial",detail:"Image generation and FLUX-based editing exist. General image-question answering, image input to vision-capable models, OCR and broader image transforms are not yet wired end-to-end."},
 {id:"voice_audio_video",name:"Speech, audio and video understanding",state:"partial",detail:"Aura-2 text-to-speech narration and subtitle/storyboard generation exist. General speech-to-text, audio understanding, video transcription/summarisation and rendered video pipelines remain."},
 {id:"autonomous_skills",name:"Autonomous skill-loading runtime",state:"partial",detail:"Built-in declarative skills and per-user enablement are available; untrusted executable skill code is not run."},
+{id:"agent_evaluation",name:"Agent evaluation and observability",state:"partial",detail:"Tool execution audit events and declarative evaluation skills are available. Structured task scoring, latency/error dashboards, trace correlation, golden test datasets and automated regression evaluations remain."},
+{id:"trading_intelligence",name:"Trading and order-flow intelligence",state:"partial",detail:"A dedicated analytical skill profile now covers order-book depth, imbalance, liquidity, slippage, stale data and risk assumptions. It does not itself provide a market-data feed, validated order-flow analytics engine or order execution."},
 {id:"automatic_memory",name:"Automatic memory summarisation",state:"implemented",detail:"Conversation summaries are generated through the Cloudflare AI binding and reloaded into assistant context."}
 ] as const;
 const json=(data:unknown,status:number,headers:Headers)=>new Response(JSON.stringify(data),{status,headers});
