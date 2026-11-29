@@ -126,7 +126,7 @@ export async function handleOrchestrationApi(request: Request, env: Env, user: U
         if (!["queued","running"].includes(job.status) || (job.status === "running" && job.lease_until && Date.parse(job.lease_until) > Date.now())) return json({ detail:"Job is not claimable",status:job.status,lease_until:job.lease_until },409,headers);
         if (job.attempt_count >= job.max_attempts) return json({ detail:"Job retry budget exhausted" },409,headers);
         const leaseUntil = new Date(Date.now()+60000).toISOString();
-        const changed = await env.DB.prepare("UPDATE agent_jobs SET status='running',lease_owner=?,lease_until=?,attempt_count=attempt_count+1,updated_at=? WHERE id=? AND user_id=? AND (status='queued' OR (status='running' AND (lease_until IS NULL OR lease_until<=?)))").bind(owner,leaseUntil,timestamp,jobId,user.sub,timestamp).run();
+        const changed = await env.DB.prepare("UPDATE agent_jobs SET status='running',lease_owner=?,lease_until=?,attempt_count=attempt_count+1,updated_at=? WHERE id=? AND user_id=? AND available_at<=? AND (status='queued' OR (status='running' AND (lease_until IS NULL OR lease_until<=?)))").bind(owner,leaseUntil,timestamp,jobId,user.sub,timestamp,timestamp).run();
         if (changed.meta?.changes !== 1) return json({ detail:"Job was claimed by another worker",status:"conflict" },409,headers);
         await event(env,user.sub,jobId,"job.claimed",{worker_id:owner,lease_until:leaseUntil});
         return json({ job:publicJob(await ownedJob(env,user.sub,jobId)) },200,headers);
