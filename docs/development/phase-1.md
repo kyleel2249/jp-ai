@@ -4,7 +4,6 @@
 - Public GitHub monorepo and Jopearl AI product identity.
 - Expo / React Native TypeScript Android application shell (Expo SDK 58).
 - Branded Firebase Email/Password sign-in and registration screens, password reset and sign-out.
-- Firebase JavaScript SDK initialisation with React Native AsyncStorage-backed authentication persistence.
 - GitHub APK workflow extracts the Firebase client configuration from the private repository secret at build time; no Firebase JSON or API key is committed.
 - FastAPI service with liveness and dependency readiness endpoints.
 - Firebase ID-token verification with fail-closed protected identity and conversation endpoints.
@@ -18,7 +17,6 @@
 - Request correlation IDs and configurable CORS allowlist.
 - Backend, Android and strict zero-billing policy CI workflows.
 - Reproducible npm dependency manifest with a committed lockfile and no unnecessary Firebase Firestore/gRPC SDK dependencies.
-- Firebase Authentication REST integration persists refresh tokens locally and refreshes Firebase ID tokens before authenticated API calls.
 - Cloud Android release-variant APK workflow with packaged JavaScript bundle verification.
 - Jopearl AI web favicon, Android launcher icon and native splash-screen configuration.
 
