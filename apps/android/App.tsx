@@ -446,7 +446,7 @@ export default function App() {
           {selectedAgent === "jp_alpha" && <Text style={styles.jpAlphaHint}>
             {jpAlphaMode === "fast" ? "Quick response · compact specialist review"
               : jpAlphaMode === "deep" ? "Full council · all 16 specialists · higher provider usage"
-                : jpAlphaMode === "consensus" ? "Cross-provider panel · research, analysis, security and QA"
+                : jpAlphaMode === "consensus" ? "Multi-engine panel · research, analysis, security and QA"
                   : "Adaptive routing · specialist selection · architecture and QA review"}
           </Text>}
           <View style={styles.composer}><TextInput value={draft} onChangeText={setDraft} placeholder="Message JP-Alpha…" placeholderTextColor="#777D9A" style={styles.composerInput} multiline maxLength={100000} /><Pressable accessibilityRole="button" accessibilityLabel="Send message" onPress={sendMessage} disabled={!draft.trim() || generating} style={[styles.send, (!draft.trim() || generating) && styles.disabled]}><Text style={styles.sendText}>{generating ? "…" : "↑"}</Text></Pressable></View>
