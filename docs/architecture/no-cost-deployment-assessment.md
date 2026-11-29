@@ -59,3 +59,12 @@ The GitHub repository integration used for this development session cannot creat
 - If a quota is reached, allow service to fail closed until the free quota resets.
 - Free-tier service can pause, sleep, restart, or lose availability; it is not an uptime guarantee.
 - AI provider APIs have their own pricing and free quotas. A $0 hosting stack does not guarantee $0 model inference. Use provider free quotas only and enforce app-side usage limits.
+
+
+## Always-on trading requirement (separate paid topology)
+
+A sleeping free web service is not acceptable for automated trading. Render Free services spin down after 15 minutes without inbound traffic, can restart at any time, and are explicitly not intended for production: https://render.com/docs/free. Paid Render compute does not spin down: https://render.com/docs/faq.
+
+An optional paid Blueprint is provided at `render.always-on.yaml`. It separates the HTTPS API from a dedicated background trading worker. Both run in Frankfurt beside Neon, use the same pooled database connection, and have a 0.5 CPU / 512 MB always-on instance. Render's current published price for this plan is $7 per service per month, so the baseline compute estimate is **$14/month**, before any usage-based bandwidth or AI-provider charges: https://render.com/pricing and https://render.com/docs/compute-plans. The worker waits for the API's Alembic schema migration before polling durable bot records. The free `render.yaml` deliberately keeps its in-process worker disabled.
+
+This optional paid topology must not be applied without the user's explicit recurring-cost approval. It improves availability but does not provide exchange-grade uptime, zero interruption during deploys, guaranteed order execution, or a substitute for broker/exchange-side protective orders. Do not connect real-money execution until a separate live-trading threat model, broker adapter, reconciliation loop, failover, and independent kill switch have been reviewed and tested.
