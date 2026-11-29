@@ -214,7 +214,7 @@ function runBacktest(inst:any,cfg:BotConfig,interval:number,candles:Candle[],his
   warning:"Simulated results. Past performance does not predict future results."};
  if(simulate&&engine.closed.length>=5){
   let seed=7;const random=()=>{seed=(seed*16807)%2147483647;return(seed-1)/2147483646;};
-  const pnl=engine.closed.map(t=>t.net_pnl),finals:number[]=[],drawdowns:number[];
+  const pnl=engine.closed.map(t=>t.net_pnl),finals:number[]=[],drawdowns:number[]=[];
   for(let run=0;run<200;run++){let value=cfg.starting_balance,peak=value,worst=0;for(let j=0;j<pnl.length;j++){value+=pnl[Math.floor(random()*pnl.length)];peak=Math.max(peak,value);worst=Math.max(worst,(1-value/peak)*100);}finals.push(value-cfg.starting_balance);drawdowns.push(worst);}
   finals.sort((a,b)=>a-b);drawdowns.sort((a,b)=>a-b);
   result.monte_carlo={runs:200,loss_probability_pct:100*finals.filter(x=>x<0).length/200,net_pnl_p5:finals[10],net_pnl_median:finals[100],max_drawdown_pct_p95:drawdowns[190]};
