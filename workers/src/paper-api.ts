@@ -1,4 +1,4 @@
-import {DEFAULT_CONFIG,makeInstrument,newState,PaperEngine,parseCandle,validateConfig,type AssetClass,type BotConfig} from "./engine";
+import {DEFAULT_CONFIG,makeInstrument,newState,PaperEngine,parseCandle,validateConfig,analyzeIndicators,type AssetClass,type BotConfig,type Candle} from "./engine";
 
 type Env={DB:D1Database;PAPER_TRADING_ENABLED?:string};
 class InputError extends Error {}
@@ -42,6 +42,33 @@ export async function handlePaperApi(request:Request,env:Env,user:User,headers:H
  const db=env.DB,url=new URL(request.url),path=url.pathname.replace(/^\/api\/v1\/trading/,"").replace(/\/$/,"")||"/",method=request.method,uid=user.sub;
  try{
   if(path==="/options"&&method==="GET")return response(200,{mode:"paper",live_trading_available:false,execution:env.PAPER_TRADING_ENABLED==="true"?"enabled-on-demand":"disabled-by-safety-gate",paper_trading_enabled:env.PAPER_TRADING_ENABLED==="true",automatic_data_enabled:false,mobile_market_feed_enabled:true,asset_classes:ASSETS,intervals:Object.keys(INTERVALS),strategies:STRATEGIES,defaults:DEFAULT_CONFIG},headers);
+  if(path==="/backtest"&&method==="POST"){
+   if(await limited(env,"backtest:"+uid,6))return response(429,{detail:"Too many backtests; try again shortly"},headers);
+   const body=await bodyJson(request);let cfg:BotConfig,inst:any;
+   try{cfg=validateConfig(body.config??{});inst=makeInstrument(body.symbol,body.asset_class as AssetClass,body.cost_overrides??{});}catch(e){throw new InputError(e instanceof Error?e.message:"Invalid market settings");}
+   const limit=body.limit??500;if(!Number.isInteger(limit)||limit<200||limit>600)throw new InputError("Backtest limit must be between 200 and 600 candles");
+   let candles:Candle[],source:string;
+   if(body.candles!==undefined){candles=parseBatch({candles:body.candles});if(candles.length>600)throw new InputError("Backtest is limited to 600 candles");source="supplied";}
+   else{candles=await fetchMarketCandles(inst,body.interval??"1m",limit);source="binance";}
+   if(candles.length<120)throw new InputError("At least 120 closed candles are required for a backtest");
+   const result=body.walk_forward===true?runWalkForward(inst,cfg,INTERVALS[body.interval??"1m"],candles):runBacktest(inst,cfg,INTERVALS[body.interval??"1m"],candles);
+   return response(200,{...result,data:{source,candles:candles.length,from:candles[0][0],to:candles.at(-1)![0]},costs:inst},headers);
+  }
+  if(path==="/indicators/analyze"&&method==="POST"){
+   const body=await bodyJson(request);let inst:any;
+   try{inst=makeInstrument(body.symbol,body.asset_class as AssetClass,body.cost_overrides??{});}catch(e){throw new InputError(e instanceof Error?e.message:"Invalid market settings");}
+   const interval=body.interval??"1m",risk=body.risk_pct??.5;if(!INTERVALS[interval]||typeof risk!=="number"||risk<=0||risk>2)throw new InputError("Invalid interval or risk percentage");
+   let candles:Candle[],source:string;const timeframeData:Record<string,Candle[]>={};
+   if(body.candles!==undefined){candles=parseBatch({candles:body.candles});if(candles.length<60)throw new InputError("At least 60 closed candles are required");source="supplied";}
+   else{const timeframes=[...new Set([interval,"5m","15m"])];const results=await Promise.all(timeframes.map(tf=>fetchMarketCandles(inst,tf,300)));timeframes.forEach((tf,i)=>timeframeData[tf]=results[i]);candles=timeframeData[interval];source="binance";}
+   if(body.timeframes&&object(body.timeframes))for(const [tf,raw] of Object.entries(body.timeframes)){if(!INTERVALS[tf])throw new InputError("Unsupported timeframe: "+tf);timeframeData[tf]=parseBatch({candles:raw}).slice(-300);}
+   if(!timeframeData[interval])timeframeData[interval]=candles;
+   const result=analyzeIndicators(candles,risk),confirmations:any={};
+   for(const [tf,data] of Object.entries(timeframeData)){if(data.length<60)continue;const report=analyzeIndicators(data,risk);confirmations[tf]={trend:report.trend,pro_trader_signal:report.pro_trader.signal,pro_scalper_signal:report.pro_scalper.signal,pro_trader_score:report.pro_trader.score,pro_scalper_score:report.pro_scalper.score};}
+   const aligned=Object.entries(confirmations).filter(([tf,r]:any)=>tf!==interval&&r.trend===result.trend&&result.trend!=="mixed").length;
+   result.multi_timeframe={confirmations,aligned_timeframes:aligned,available_timeframes:Object.keys(confirmations).length,status:aligned>=1?"aligned":"mixed_or_insufficient"};
+   return response(200,{...result,market:{symbol:inst.symbol,asset_class:inst.asset_class,interval,source,candles:candles.length}},headers);
+  }
   if(path==="/bots"&&method==="GET"){
    const rows=await db.prepare("SELECT * FROM paper_bots WHERE user_id=? ORDER BY created_at DESC LIMIT 100").bind(uid).all<any>();
    return response(200,{items:(rows.results??[]).map(r=>view(r,parse(r.state_json),parse(r.config_json)))},headers);
@@ -143,9 +170,76 @@ export async function handlePaperApi(request:Request,env:Env,user:User,headers:H
   if(message==="body_too_large")return response(413,{detail:"Request body too large"},headers);
   if(e instanceof SyntaxError)return response(400,{detail:"Invalid JSON"},headers);
   if(e instanceof InputError)return response(422,{detail:e.message},headers);
+  if(message==="market_unavailable"||message==="identity_unavailable")return response(503,{detail:"Market data is temporarily unavailable"},headers);
   return response(500,{detail:"Internal server error"},headers);
  }
 }
+
+async function fetchMarketCandles(inst:ReturnType<typeof makeInstrument>,interval:string,limit:number):Promise<Candle[]>{
+ if(inst.asset_class!=="crypto"&&inst.asset_class!=="perpetual")throw new InputError("Free on-demand market data currently supports crypto spot and perpetual futures only");
+ const host=inst.asset_class==="perpetual"?"https://fapi.binance.com/fapi/v1/klines":"https://api.binance.com/api/v3/klines";
+ const query=new URLSearchParams({symbol:inst.symbol,interval,limit:String(limit)});
+ let response:Response;
+ try{response=await fetch(host+"?"+query.toString());}catch{throw new Error("market_unavailable");}
+ if(!response.ok&&inst.asset_class==="crypto"){
+  try{response=await fetch("https://data-api.binance.vision/api/v3/klines?"+query.toString());}catch{throw new Error("market_unavailable");}
+ }
+ if(!response.ok)throw new Error("market_unavailable");
+ const rows=await response.json() as any;
+ if(!Array.isArray(rows))throw new Error("market_unavailable");
+ const now=Date.now(),candles:Candle[]=[];
+ for(const row of rows){if(!Array.isArray(row)||row.length<7)continue;const open=Number(row[0]),closeTime=Number(row[6]);if(!Number.isFinite(closeTime)||closeTime>=now)continue;
+  const candle=parseCandle([Math.floor(open/1000),row[1],row[2],row[3],row[4],row[5]]);
+  if(candles.length&&candle[0]<=candles[candles.length-1][0])continue;candles.push(candle);
+ }
+ return candles;
+}
+function summariseTrades(trades:any[],equity:number[],starting:number){
+ const wins=trades.filter(t=>t.net_pnl>0).map(t=>t.net_pnl),losses=trades.filter(t=>t.net_pnl<=0).map(t=>-t.net_pnl),returns=trades.map(t=>t.r_multiple);
+ let peak=starting,drawdown=0;for(const value of equity){peak=Math.max(peak,value);drawdown=Math.max(drawdown,(1-value/peak)*100);}
+ const count=returns.length,mean=count?returns.reduce((a,b)=>a+b,0)/count:0;
+ const spread=count>1?Math.sqrt(returns.reduce((a,v)=>a+(v-mean)**2,0)/(count-1)):0;
+ const final=equity.at(-1)??starting;
+ return {trades:count,win_rate_pct:count?100*wins.length/count:0,net_pnl:final-starting,return_pct:(final/starting-1)*100,
+  profit_factor:losses.reduce((a,b)=>a+b,0)>0?wins.reduce((a,b)=>a+b,0)/losses.reduce((a,b)=>a+b,0):null,
+  expectancy_r:mean,trade_sharpe:spread?mean/spread:null,max_drawdown_pct:drawdown,enough_trades:count>=30};
+}
+function runBacktest(inst:any,cfg:BotConfig,interval:number,candles:Candle[],history:Candle[]=[],simulate=true){
+ const engine=new PaperEngine(inst,cfg,interval);engine.warmUp(history);const equity:number[]=[];
+ for(const candle of candles)if(engine.step(candle))equity.push(engine.state.equity);
+ engine.flatten("end_of_test");if(equity.length)equity[equity.length-1]=engine.state.equity;
+ const stride=Math.max(1,Math.floor(equity.length/200));
+ const result:any={summary:summariseTrades(engine.closed,equity,cfg.starting_balance),fees_paid:engine.state.fees_paid,
+  halt:engine.state.halt,rejections:engine.state.rejections,trades:engine.closed.slice(-100),equity_curve:equity.filter((_,i)=>i%stride===0),
+  warning:"Simulated results. Past performance does not predict future results."};
+ if(simulate&&engine.closed.length>=5){
+  let seed=7;const random=()=>{seed=(seed*16807)%2147483647;return(seed-1)/2147483646;};
+  const pnl=engine.closed.map(t=>t.net_pnl),finals:number[]=[],drawdowns:number[];
+  for(let run=0;run<200;run++){let value=cfg.starting_balance,peak=value,worst=0;for(let j=0;j<pnl.length;j++){value+=pnl[Math.floor(random()*pnl.length)];peak=Math.max(peak,value);worst=Math.max(worst,(1-value/peak)*100);}finals.push(value-cfg.starting_balance);drawdowns.push(worst);}
+  finals.sort((a,b)=>a-b);drawdowns.sort((a,b)=>a-b);
+  result.monte_carlo={runs:200,loss_probability_pct:100*finals.filter(x=>x<0).length/200,net_pnl_p5:finals[10],net_pnl_median:finals[100],max_drawdown_pct_p95:drawdowns[190]};
+ }else result.monte_carlo=null;
+ return result;
+}
+function runWalkForward(inst:any,cfg:BotConfig,interval:number,candles:Candle[]){
+ const folds=3,block=Math.floor(candles.length/(folds+1));
+ if(block<120)throw new InputError("Walk-forward needs at least 480 candles");
+ const grid=[[1,1.2],[1.5,1.6],[2.2,2.4]],results:any[]=[];
+ for(let index=0;index<folds;index++){
+  const train=candles.slice(index*block,(index+1)*block),test=candles.slice((index+1)*block,(index+2)*block);
+  let best=[cfg.stop_atr,cfg.target_r],bestScore=-Infinity;
+  for(const [stop,target] of grid){const trial=validateConfig({...cfg,stop_atr:stop,target_r:target}),score=runBacktest(inst,trial,interval,train,[],false).summary;
+   const value=score.trades<5?-Infinity:score.return_pct-.5*score.max_drawdown_pct;
+   if(value>bestScore){bestScore=value;best=[stop,target];}}
+  const chosen=validateConfig({...cfg,stop_atr:best[0],target_r:best[1]});
+  const outcome=runBacktest(inst,chosen,interval,test,train,false);
+  results.push({fold:index+1,stop_atr:best[0],target_r:best[1],out_of_sample:outcome.summary});
+ }
+ const returns=results.map(r=>r.out_of_sample.return_pct);
+ return {folds:results,average_out_of_sample_return_pct:returns.reduce((a,b)=>a+b,0)/returns.length,
+  profitable_folds:returns.filter(r=>r>0).length,warning:"Simulated results. Past performance does not predict future results. Free-tier walk-forward uses a compact three-setting parameter grid."};
+}
+
 async function bodyJson(request:Request):Promise<any>{
  const text=await request.text();if(new TextEncoder().encode(text).length>256*1024)throw new Error("body_too_large");
  return text.trim()?JSON.parse(text):{};
