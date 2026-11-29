@@ -8,7 +8,7 @@ import { listRemoteConversations, createRemoteConversation, appendRemoteMessage,
 import { loadConversations, saveConversations, type LocalConversation, type LocalMessage } from "./src/storage";
 
 type Screen = "auth" | "home" | "chat";
-const newId = () => \`local-\${Date.now()}-\${Math.random().toString(36).slice(2, 8)}\`;
+const newId = () => `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
 export default function App() {
   const [user, setUser] = useState<SessionUser | null>(null);
