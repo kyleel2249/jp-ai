@@ -98,7 +98,7 @@ jobs:
           }
           with open(os.environ["GITHUB_ENV"], "a") as env:
               for key, value in values.items():
-                  env.write(f"{key}={value}\\n")
+                  env.write(f"{key}={value}\n")
           PY
           echo "JOPEARL_FIREBASE_ANDROID=true" >> "$GITHUB_ENV"
           echo "FIREBASE_ANDROID_CONFIGURED=true" >> "$GITHUB_ENV"
