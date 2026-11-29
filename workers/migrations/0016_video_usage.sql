@@ -1,0 +1,2 @@
+ALTER TABLE media_usage_daily ADD COLUMN videos INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE media_global_usage_daily ADD COLUMN videos INTEGER NOT NULL DEFAULT 0;
