@@ -88,10 +88,39 @@ def range_breakout(f: Features) -> int:
     return 0
 
 
+def pro_trader_confluence(f: Features) -> int:
+    """Slower trend-following confluence profile; closed-candle data only."""
+    up = (f.ema_fast > f.ema_mid > f.ema_slow and f.c > f.ema_slow
+          and 50 <= f.rsi <= 72 and f.efficiency >= 0.25
+          and f.c > f.vwap and f.c > f.o and f.volume >= 1.15 * f.average_volume)
+    down = (f.ema_fast < f.ema_mid < f.ema_slow and f.c < f.ema_slow
+            and 28 <= f.rsi <= 50 and f.efficiency >= 0.25
+            and f.c < f.vwap and f.c < f.o and f.volume >= 1.15 * f.average_volume)
+    return 1 if up else -1 if down else 0
+
+
+def pro_scalper_confluence(f: Features) -> int:
+    """Faster micro-trend/pullback or breakout profile; closed-candle data only."""
+    near_fast = abs(f.c - f.ema_fast) <= 0.45 * f.atr
+    breakout_up = f.c > f.range_high and f.c > f.o and f.volume >= 1.15 * f.average_volume
+    breakout_down = f.c < f.range_low and f.c < f.o and f.volume >= 1.15 * f.average_volume
+    up = (f.ema_fast > f.ema_mid > f.ema_slow and 50 <= f.rsi <= 72
+          and (near_fast or breakout_up) and f.c > f.vwap and f.c > f.o
+          and f.efficiency >= 0.25)
+    down = (f.ema_fast < f.ema_mid < f.ema_slow and 28 <= f.rsi <= 50
+            and (near_fast or breakout_down) and f.c < f.vwap and f.c < f.o
+            and f.efficiency >= 0.25)
+    return 1 if up else -1 if down else 0
+
+
+DEFAULT_STRATEGIES = ["momentum_pullback", "vwap_reversion", "range_breakout"]
+
 STRATEGIES = {
     "momentum_pullback": momentum_pullback,
     "vwap_reversion": vwap_reversion,
     "range_breakout": range_breakout,
+    "pro_trader_confluence": pro_trader_confluence,
+    "pro_scalper_confluence": pro_scalper_confluence,
 }
 
 
