@@ -4,7 +4,7 @@ import {
   SafeAreaView, ScrollView, Share, StatusBar, StyleSheet, AppState, Text, TextInput, View, Modal,
 } from "react-native";
 import { onAuthStateChanged, signIn, signUp, resetPassword, logOut, firebaseConfigured, sessionIsSaved, type SessionUser } from "./src/auth";
-import { apiConfigured, listRemoteConversations, getRemoteConversation, createRemoteConversation, appendRemoteMessage, deleteRemoteConversation, renameRemoteConversation, generateAssistantResponse, dispatchAgent, listMemories, createMemory, updateMemory, deleteMemory, listProviderPresets, listProviderCredentials, addProviderCredential, updateProviderCredential, deleteProviderCredential, uploadRuntimeFile, listRuntimeFiles, deleteRuntimeFile, exportRuntimeFile, runtimeFileDownloadUrl, listMcpApprovals, decideMcpApproval, askAboutRuntimeImage, transcribeRuntimeAudio, type McpApproval, type RuntimeFile, type SpecialistAgent, type MemoryKind, type UserMemory, type ProviderId, type ProviderPreset, type ProviderCredential, type JPAlphaMode } from "./src/api";
+import { apiConfigured, listRemoteConversations, getRemoteConversation, createRemoteConversation, appendRemoteMessage, deleteRemoteConversation, renameRemoteConversation, generateAssistantResponse, dispatchAgent, listMemories, createMemory, updateMemory, deleteMemory, listProviderPresets, listProviderCredentials, addProviderCredential, updateProviderCredential, deleteProviderCredential, uploadRuntimeFile, listRuntimeFiles, deleteRuntimeFile, exportRuntimeFile, runtimeFileDownloadUrl, listMcpApprovals, decideMcpApproval, askAboutRuntimeImage, transcribeRuntimeAudio, runCodeInterpreter, type McpApproval, type RuntimeFile, type SpecialistAgent, type MemoryKind, type UserMemory, type ProviderId, type ProviderPreset, type ProviderCredential, type JPAlphaMode } from "./src/api";
 import { createSyncEngine, pendingCount, type SyncApi } from "./src/sync";
 import TradingScreen from "./src/TradingScreen";
 import MediaStudio from "./MediaStudio";
@@ -79,6 +79,11 @@ export default function App() {
   const [audioVtt, setAudioVtt] = useState("");
   const [audioLoading, setAudioLoading] = useState(false);
   const [audioError, setAudioError] = useState("");
+  const [sandboxOpen, setSandboxOpen] = useState(false);
+  const [sandboxLanguage, setSandboxLanguage] = useState<"python"|"javascript">("python");
+  const [sandboxCode, setSandboxCode] = useState("print(1 + 1)");
+  const [sandboxResult, setSandboxResult] = useState("");
+  const [sandboxLoading, setSandboxLoading] = useState(false);
   const [renameId, setRenameId] = useState<string | null>(null);
   const [renameTitle, setRenameTitle] = useState("");
   const [screen, setScreen] = useState<Screen>("auth");
@@ -395,6 +400,29 @@ export default function App() {
       .catch(() => Alert.alert("Could not share", "This conversation could not be shared."));
   };
 
+  const executeSandboxCode = async () => {
+    if (!user || !sandboxCode.trim() || sandboxLoading) return;
+    setSandboxLoading(true); setSandboxResult("");
+    try {
+      const result = await runCodeInterpreter(await user.getIdToken(), sandboxLanguage, sandboxCode);
+      setSandboxResult([result.stdout, result.stderr, result.result ? "Result: " + result.result : ""].filter(Boolean).join("\n\n") || "(No output)");
+    } catch (error) {
+      const status = (error as { status?: number })?.status;
+      setSandboxResult(status === 503
+        ? "The isolated sandbox is unavailable. Confirm that the Cloudflare Browser Run binding is active and the latest Worker is deployed."
+        : "Execution failed. Check the code and retry. Each run is limited to 25 seconds and 15 KB of source.");
+    } finally { setSandboxLoading(false); }
+  };
+
+  const exportSandboxOutput = async () => {
+    if (!user || !sandboxResult) return;
+    try {
+      const saved = await exportRuntimeFile(await user.getIdToken(), { filename:"jopearl-code-output.txt", mime_type:"text/plain", content:sandboxResult });
+      await downloadLibraryFile(saved);
+      Alert.alert("Export created","The code output was saved to your private file library.");
+    } catch { Alert.alert("Export failed","Could not save the code output."); }
+  };
+
   const transcribeAudioFile = async () => {
     if (!user || !audioFile || audioLoading) return;
     setAudioLoading(true); setAudioError(""); setAudioTranscript(""); setAudioVtt("");
@@ -582,6 +610,7 @@ export default function App() {
           {!sessionIsSaved() && <View style={styles.notice}><Text style={styles.noticeTitle}>Sign-in not saved on this device</Text><Text style={styles.noticeText}>You can keep working, but you will need to sign in again after closing the app.</Text></View>}
           <Pressable accessibilityRole="button" style={styles.memoryShortcut} onPress={() => setTradingOpen(true)}><Text style={styles.memoryShortcutIcon}>↗</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>Auto trading bot</Text><Text style={styles.memoryShortcutSub}>Paper scalping for forex, crypto, stocks, indices and perpetuals</Text></View><Text style={styles.arrow}>›</Text></Pressable>
           {apiConfigured && <>
+            <Pressable style={styles.memoryShortcut} onPress={() => { setSandboxOpen(true); setSandboxResult(""); }}><Text style={styles.memoryShortcutIcon}>⌘</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>Python / JavaScript sandbox</Text><Text style={styles.memoryShortcutSub}>Run isolated code and export the output</Text></View><Text style={styles.arrow}>›</Text></Pressable>
             <Pressable style={styles.memoryShortcut} onPress={openFileLibrary}><Text style={styles.memoryShortcutIcon}>⇩</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>File library</Text><Text style={styles.memoryShortcutSub}>Export, download, review and delete your private files</Text></View><Text style={styles.arrow}>›</Text></Pressable>
             <Pressable style={styles.memoryShortcut} onPress={() => void openMcpApprovals()}><Text style={styles.memoryShortcutIcon}>✓</Text><View style={styles.flex}><Text style={styles.memoryShortcutTitle}>MCP action approvals</Text><Text style={styles.memoryShortcutSub}>Review external tool calls before they execute</Text></View><Text style={styles.arrow}>›</Text></Pressable>
             
@@ -774,6 +803,23 @@ export default function App() {
             {!!audioTranscript && <ScrollView style={{maxHeight:300}}><Text style={styles.noticeText}>{audioTranscript}</Text></ScrollView>}
             {!!audioTranscript && <Pressable onPress={() => void exportAudioTranscript()} style={styles.modalSave}><Text style={styles.primaryText}>Export transcript TXT</Text></Pressable>}
             <Pressable onPress={() => setAudioFile(null)} style={styles.modalCancel}><Text style={styles.modalCancelText}>Close</Text></Pressable>
+          </View>
+        </View>
+      </Modal>
+      <Modal visible={sandboxOpen} transparent animationType="slide" onRequestClose={() => setSandboxOpen(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalCard,styles.memoryModal]}>
+            <View style={styles.memoryHeader}><Text style={styles.modalTitle}>Isolated code interpreter</Text><Pressable onPress={() => setSandboxOpen(false)}><Text style={styles.memoryClose}>CLOSE</Text></Pressable></View>
+            <Text style={styles.noticeText}>Disposable Chromium sandbox · 25-second limit · no host files, secrets or external network. Python loads Pyodide from jsDelivr.</Text>
+            <View style={styles.modalActions}>
+              <Pressable onPress={() => {setSandboxLanguage("python");setSandboxCode("print(1 + 1)");setSandboxResult("");}} style={[styles.modalCancel,sandboxLanguage==="python"&&styles.modalSave]}><Text style={sandboxLanguage==="python"?styles.primaryText:styles.modalCancelText}>Python</Text></Pressable>
+              <Pressable onPress={() => {setSandboxLanguage("javascript");setSandboxCode('console.log("Hello from Jopearl");\n2 + 2');setSandboxResult("");}} style={[styles.modalCancel,sandboxLanguage==="javascript"&&styles.modalSave]}><Text style={sandboxLanguage==="javascript"?styles.primaryText:styles.modalCancelText}>JavaScript</Text></Pressable>
+            </View>
+            <TextInput value={sandboxCode} onChangeText={setSandboxCode} multiline autoCapitalize="none" autoCorrect={false} spellCheck={false} placeholder="Enter Python or JavaScript code" placeholderTextColor="#777D9A" style={[styles.field,{height:180,paddingTop:12,textAlignVertical:"top",fontFamily:"monospace"}]} />
+            <Pressable onPress={() => void executeSandboxCode()} disabled={sandboxLoading||!sandboxCode.trim()} style={[styles.primary,(sandboxLoading||!sandboxCode.trim())&&styles.disabled]}><Text style={styles.primaryText}>{sandboxLoading?"Running…":"Run code"}</Text></Pressable>
+            {sandboxLoading && <ActivityIndicator color="#9B8CFF" />}
+            {!!sandboxResult && <ScrollView style={{maxHeight:220}}><Text style={styles.noticeText}>{sandboxResult}</Text></ScrollView>}
+            {!!sandboxResult && <Pressable onPress={() => void exportSandboxOutput()} style={styles.modalSave}><Text style={styles.primaryText}>Export output TXT</Text></Pressable>}
           </View>
         </View>
       </Modal>
