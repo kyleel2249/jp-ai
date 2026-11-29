@@ -1,6 +1,9 @@
 from functools import lru_cache
 
-from pydantic import Field, field_validator
+import base64
+import binascii
+
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -32,6 +35,25 @@ class Settings(BaseSettings):
         extra="ignore",
         case_sensitive=False,
     )
+
+    @model_validator(mode="after")
+    def validate_ai_secrets(self):
+        if self.ai_credential_encryption_key:
+            try:
+                key = base64.b64decode(
+                    self.ai_credential_encryption_key.encode("ascii"),
+                    altchars=b"-_",
+                    validate=True,
+                )
+            except (ValueError, UnicodeEncodeError, binascii.Error) as exc:
+                raise ValueError("AI_CREDENTIAL_ENCRYPTION_KEY must be valid URL-safe Base64") from exc
+            if len(key) != 32:
+                raise ValueError("AI_CREDENTIAL_ENCRYPTION_KEY must decode to exactly 32 bytes")
+        if self.ai_enabled and not self.ai_credential_encryption_key:
+            raise ValueError(
+                "AI_ENABLED requires AI_CREDENTIAL_ENCRYPTION_KEY to protect user provider credentials"
+            )
+        return self
 
     @field_validator("cors_origins")
     @classmethod
