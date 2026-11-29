@@ -28,18 +28,20 @@ const parseBody=async(req:Request):Promise<Record<string,unknown>|null>=>{try{co
 const safeText=(v:unknown,max:number)=>typeof v==="string"?v.trim().slice(0,max):"";
 function keyBytes(env:Env):Uint8Array {
   if(!env.AI_CREDENTIAL_ENCRYPTION_KEY) throw new Error("credential_vault_unconfigured");
-  const encoded=env.AI_CREDENTIAL_ENCRYPTION_KEY.replace(/-/g,"+").replace(/_/g,"/");\n  const raw=atob(encoded+"=".repeat((4-encoded.length%4)%4));
+  const encoded=env.AI_CREDENTIAL_ENCRYPTION_KEY.replace(/-/g,"+").replace(/_/g,"/");
+  const raw=atob(encoded+"=".repeat((4-encoded.length%4)%4));
   const bytes=Uint8Array.from(raw,c=>c.charCodeAt(0));
   if(bytes.length!==32) throw new Error("credential_vault_unconfigured");
   return bytes;
 }
+function asArrayBuffer(bytes:Uint8Array):ArrayBuffer { const copy=new Uint8Array(bytes.byteLength);copy.set(bytes);return copy.buffer; }
 async function cipherKey(env:Env,usage:KeyUsage[]) {
-  return crypto.subtle.importKey("raw",keyBytes(env),"AES-GCM",false,usage);
+  return crypto.subtle.importKey("raw",asArrayBuffer(keyBytes(env)),"AES-GCM",false,usage);
 }
 async function encryptKey(env:Env,secret:string) {
   const nonce=crypto.getRandomValues(new Uint8Array(12));
   const key=await cipherKey(env,["encrypt"]);
-  const encrypted=await crypto.subtle.encrypt({name:"AES-GCM",iv:nonce,additionalData:new TextEncoder().encode("jopearl-ai-provider-key:v1")},key,new TextEncoder().encode(secret));
+  const encrypted=await crypto.subtle.encrypt({name:"AES-GCM",iv:asArrayBuffer(nonce),additionalData:asArrayBuffer(new TextEncoder().encode("jopearl-ai-provider-key:v1"))},key,asArrayBuffer(new TextEncoder().encode(secret)));
   const out=new Uint8Array(nonce.length+encrypted.byteLength);out.set(nonce);out.set(new Uint8Array(encrypted),nonce.length);
   let binary="";out.forEach(x=>binary+=String.fromCharCode(x));return btoa(binary).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 }
@@ -47,7 +49,7 @@ async function decryptKey(env:Env,value:string) {
   const raw=atob(value.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-value.length%4)%4));
   const bytes=Uint8Array.from(raw,c=>c.charCodeAt(0));if(bytes.length<29)throw new Error("bad_ciphertext");
   const key=await cipherKey(env,["decrypt"]);
-  const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:bytes.slice(0,12),additionalData:new TextEncoder().encode("jopearl-ai-provider-key:v1")},key,bytes.slice(12));
+  const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:asArrayBuffer(bytes.slice(0,12)),additionalData:asArrayBuffer(new TextEncoder().encode("jopearl-ai-provider-key:v1"))},key,asArrayBuffer(bytes.slice(12)));
   return new TextDecoder().decode(plain);
 }
 async function ensureProfile(env:Env,user:User) {
