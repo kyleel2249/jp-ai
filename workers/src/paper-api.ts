@@ -34,9 +34,9 @@ function parseBatch(raw:any){
  return candles;
 }
 function engineFor(row:any){const cfg=validateConfig(parse(row.config_json));const inst=makeInstrument(row.symbol,row.asset_class as AssetClass,parse(row.costs_json));const state=parse(row.state_json);return {cfg,inst,engine:new PaperEngine(inst,cfg,INTERVALS[row.interval],state)};}
-async function insertTradeStatements(userId:string,botId:string,trades:any[],revision:number){
- return trades.map(t=>({sql:"INSERT INTO paper_trades (id,bot_id,user_id,closed_at,data_json) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM paper_bots WHERE id=? AND revision=?)",
-  args:[crypto.randomUUID(),botId,userId,t.closed_at,JSON.stringify(t),botId,revision]}));
+async function insertTradeStatements(userId:string,botId:string,trades:any[],revision:number,mutationId:string){
+ return trades.map(t=>({sql:"INSERT INTO paper_trades (id,bot_id,user_id,closed_at,data_json) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM paper_bots WHERE id=? AND revision=? AND mutation_id=?)",
+  args:[crypto.randomUUID(),botId,userId,t.closed_at,JSON.stringify(t),botId,revision,mutationId]}));
 }
 export async function handlePaperApi(request:Request,env:Env,user:User,headers:Headers):Promise<Response>{
  const db=env.DB,url=new URL(request.url),path=url.pathname.replace(/^\/api\/v1\/trading/,"").replace(/\/$/,"")||"/",method=request.method,uid=user.sub;
@@ -68,9 +68,9 @@ export async function handlePaperApi(request:Request,env:Env,user:User,headers:H
    const rows=await db.prepare("SELECT * FROM paper_bots WHERE user_id=? AND (status='running' OR json_extract(state_json,'$.position') IS NOT NULL) ORDER BY id LIMIT 100").bind(uid).all<any>();
    const stmts:any[]=[];let count=0;
    for(const row of rows.results??[]){const {cfg,engine}=engineFor(row);engine.flatten("kill_switch");const next=Number(row.revision)+1;
-    stmts.push({sql:"UPDATE paper_bots SET status='stopped',state_json=?,revision=revision+1,last_checked_at=? WHERE id=? AND user_id=? AND revision=?",
-     args:[JSON.stringify(engine.state),Math.floor(Date.now()/1000),row.id,uid,row.revision]});
-    stmts.push(...await insertTradeStatements(uid,row.id,engine.closed,next));count++;
+    stmts.push({sql:"UPDATE paper_bots SET status='stopped',state_json=?,revision=revision+1,last_checked_at=?,mutation_id=? WHERE id=? AND user_id=? AND revision=?",
+     args:[JSON.stringify(engine.state),now,mutationId,row.id,uid,row.revision]});
+    stmts.push(...await insertTradeStatements(uid,row.id,engine.closed,next,mutationId));count++;
    }
    if(stmts.length)await batch(db,stmts);
    return response(200,{stopped:count},headers);
@@ -90,15 +90,15 @@ export async function handlePaperApi(request:Request,env:Env,user:User,headers:H
    const {cfg,engine}=engineFor(row),body=await bodyJson(request);
    if(engine.state.halt==="max_drawdown"&&body.reset_halt!==true)return response(409,{detail:"Maximum drawdown reached. Review results and explicitly reset the halt."},headers);
    if(body.reset_halt===true)engine.resetHalt();engine.state.pending=null;
-   const next=Number(row.revision)+1,now=Math.floor(Date.now()/1000);
-   const res=await db.prepare("UPDATE paper_bots SET status='running',state_json=?,revision=revision+1,last_error=NULL,last_checked_at=? WHERE id=? AND user_id=? AND revision=?")
-    .bind(JSON.stringify(engine.state),now,id,uid,row.revision).run();
+   const next=Number(row.revision)+1,now=Math.floor(Date.now()/1000),mutationId=crypto.randomUUID();
+   const res=await db.prepare("UPDATE paper_bots SET status='running',state_json=?,revision=revision+1,last_error=NULL,last_checked_at=?,mutation_id=? WHERE id=? AND user_id=? AND revision=?")
+    .bind(JSON.stringify(engine.state),now,mutationId,id,uid,row.revision).run();
    if(res.meta.changes!==1)return response(409,{detail:"Bot changed concurrently; reload and retry"},headers);
    const fresh=await owned(db,id,uid);return response(200,view(fresh,engine.state,cfg),headers);
   }
   if(action==="stop"&&method==="POST"){
-   const {cfg,engine}=engineFor(row);engine.flatten("stopped_by_user");const next=Number(row.revision)+1,now=Math.floor(Date.now()/1000);
-   const stmts:any[]=[{sql:"UPDATE paper_bots SET status='stopped',state_json=?,revision=revision+1,last_checked_at=? WHERE id=? AND user_id=? AND revision=?",args:[JSON.stringify(engine.state),now,id,uid,row.revision]},...await insertTradeStatements(uid,id,engine.closed,next)];
+   const {cfg,engine}=engineFor(row);engine.flatten("stopped_by_user");const next=Number(row.revision)+1,now=Math.floor(Date.now()/1000),mutationId=crypto.randomUUID();
+   const stmts:any[]=[{sql:"UPDATE paper_bots SET status='stopped',state_json=?,revision=revision+1,last_checked_at=? WHERE id=? AND user_id=? AND revision=?",args:[JSON.stringify(engine.state),now,mutationId,id,uid,row.revision]},...await insertTradeStatements(uid,id,engine.closed,next,mutationId)];
    const result=await batch(db,stmts);if(result[0].meta.changes!==1)return response(409,{detail:"Bot changed concurrently; reload and retry"},headers);
    const fresh=await owned(db,id,uid);return response(200,view(fresh,engine.state,cfg),headers);
   }
@@ -125,11 +125,11 @@ export async function handlePaperApi(request:Request,env:Env,user:User,headers:H
     if(engine.state.candles.length<60)return response(409,{detail:"Load at least 60 closed candles using warmup:true before execution"},headers);
     for(const candle of candles)if(engine.step(candle))processed++;
    }
-   const next=Number(row.revision)+1,now=Math.floor(Date.now()/1000),botView=view({...row,revision:next,last_checked_at:now},engine.state,cfg),resultBody={processed,bot:botView};
+   const next=Number(row.revision)+1,now=Math.floor(Date.now()/1000),mutationId=crypto.randomUUID(),botView=view({...row,revision:next,last_checked_at:now},engine.state,cfg),resultBody={processed,bot:botView};
    const stmts:any[]=[
-    {sql:"UPDATE paper_bots SET state_json=?,revision=revision+1,last_checked_at=?,last_error=NULL WHERE id=? AND user_id=? AND revision=?",args:[JSON.stringify(engine.state),now,id,uid,row.revision]},
-    ...await insertTradeStatements(uid,id,engine.closed,next),
-    {sql:"INSERT INTO paper_batches (bot_id,batch_id,request_hash,response_json,created_at) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM paper_bots WHERE id=? AND revision=?)",args:[id,batchId,hash,JSON.stringify(resultBody),now,id,next]}
+    {sql:"UPDATE paper_bots SET state_json=?,revision=revision+1,last_checked_at=?,last_error=NULL,mutation_id=? WHERE id=? AND user_id=? AND revision=?",args:[JSON.stringify(engine.state),now,mutationId,id,uid,row.revision]},
+    ...await insertTradeStatements(uid,id,engine.closed,next,mutationId),
+    {sql:"INSERT INTO paper_batches (bot_id,batch_id,request_hash,response_json,created_at) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM paper_bots WHERE id=? AND revision=? AND mutation_id=?)",args:[id,batchId,hash,JSON.stringify(resultBody),now,id,next,mutationId]}
    ];
    const result=await batch(db,stmts);
    if(result[0].meta.changes!==1){const prior=await db.prepare("SELECT request_hash,response_json FROM paper_batches WHERE bot_id=? AND batch_id=?").bind(id,batchId).first<any>();if(prior&&prior.request_hash===hash)return response(200,parse(prior.response_json),headers);return response(409,{detail:"Bot changed concurrently; retry with the same batch_id"},headers);}
