@@ -21,6 +21,7 @@ Updated: 2026-11-29
 - Fixed index cleanup to delete FTS rows by the exact knowledge-chunk IDs belonging to the selected file. This prevents same-filename collisions from deleting another file's search index.
 - Added a durable D1 MCP approval table and migration 0009. MCP tool calls no longer execute when first requested: they are queued for 10 minutes and require explicit Android approval or denial. Approval is claimed once before execution, and execution outcomes are audited.
 - Added regression coverage for export formats, private downloads, user ownership, exact index cleanup, MCP queueing, denial and ownership isolation.
+- Added authenticated image Q&A for private JPEG/PNG/WebP files using Cloudflare Llama 3.2 Vision, exposed as an Android “ASK” action and a JP-Alpha runtime tool. It is gated by `AI_VISION_ENABLED=false` by default; enabling requires Meta licence acceptance and conscious acceptance of metered Workers AI usage. Image Q&A is bounded to 4 MB and does not infer sensitive personal attributes.
 
 ## Remaining major deliverables
 
@@ -29,7 +30,7 @@ Updated: 2026-11-29
 3. MCP OAuth flows, server trust review, scope inspection, revocation UX and durable scheduled workflows. Basic Streamable HTTP discovery and an approval gate are implemented.
 4. A scalable vector index and hybrid lexical/vector retrieval with reranking, full chunk lifecycle and evaluation datasets. Current semantic retrieval is still a bounded scan of up to 400 chunks.
 5. Sandboxed PDF, DOCX, XLSX, PPTX and OCR ingestion with page/sheet/slide provenance, archive-bomb limits and macro/script non-execution.
-6. Image vision and Q&A adapters that pass image content to a genuinely vision-capable model, plus safe transforms and OCR.
+6. OCR, direct inline chat image input, additional image formats/transforms and document-image extraction. Private stored-image Q&A is implemented behind the explicit vision feature gate.
 7. Audio transcription and video transcription/understanding pipelines.
 8. Real MP4 rendering/muxing, captioning, editing and export. Text-to-video and image-to-video require an approved generative video model; no such model is enabled.
 9. Durable autonomous agent job orchestration with budgets, checkpoints, idempotency, cancellation, approval gates, retries and rollback/compensation.
