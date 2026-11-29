@@ -169,8 +169,8 @@ export default function TradingScreen({ visible, getToken, onClose }: Props) {
                 {bot.status === "running"
                   ? <Button label="Stop" disabled={busy} onPress={() => confirm("Stop bot?", "Any open paper position is closed.", "Stop", () => void act(t => tradingApi.stop(t, bot.id)))} />
                   : bot.halt === "max_drawdown"
-                    ? <Button label="Reset and start" disabled={busy || !paperEnabled} onPress={() => confirm("Reset drawdown limit?", "Review the trade history first. Drawdown tracking restarts from the current equity.", "Reset", () => void act(t => tradingApi.start(t, bot.id, true)))} />
-                    : <Button label="Start" tone="primary" disabled={busy || !paperEnabled} onPress={() => void act(t => tradingApi.start(t, bot.id))} />}
+                    ? <Button label="Reset and start" disabled={busy || !paperEnabled || !hasAutomaticData(bot.asset_class)} onPress={() => confirm("Reset drawdown limit?", "Review the trade history first. Drawdown tracking restarts from the current equity.", "Reset", () => void act(t => tradingApi.start(t, bot.id, true)))} />
+                    : <Button label="Start" tone="primary" disabled={busy || !paperEnabled || !hasAutomaticData(bot.asset_class)} onPress={() => void act(t => tradingApi.start(t, bot.id))} />}
                 <Button label={history?.id === bot.id ? "Hide trades" : "Trades"} disabled={busy} onPress={() => history?.id === bot.id ? setHistory(null) : void act(async t => setHistory({ id: bot.id, items: await tradingApi.trades(t, bot.id) }))} />
                 {bot.status === "stopped" && <Button label="Delete" disabled={busy} onPress={() => confirm("Delete bot?", "Its trade history is deleted too.", "Delete", () => void act(t => tradingApi.remove(t, bot.id)))} />}
               </View>
