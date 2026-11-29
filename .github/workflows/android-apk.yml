@@ -64,6 +64,22 @@ jobs:
       - name: Logic tests
         working-directory: apps/android
         run: npm test
+      - name: Configure optional backend endpoint
+        env:
+          API_BASE_URL: ${{ vars.EXPO_PUBLIC_API_BASE_URL }}
+        run: |
+          if [ -n "$API_BASE_URL" ]; then
+            case "$API_BASE_URL" in
+              https://*) ;;
+              *) echo "::error::EXPO_PUBLIC_API_BASE_URL must use HTTPS."; exit 1 ;;
+            esac
+          fi
+          echo "EXPO_PUBLIC_API_BASE_URL=$API_BASE_URL" >> "$GITHUB_ENV"
+          if [ -n "$API_BASE_URL" ]; then
+            echo "Configured secure backend endpoint."
+          else
+            echo "No backend endpoint configured; device-only mode remains active."
+          fi
       - name: Configure Firebase client environment
         env:
           FIREBASE_ANDROID_GOOGLE_SERVICES_JSON: ${{ secrets.FIREBASE_ANDROID_GOOGLE_SERVICES_JSON }}
