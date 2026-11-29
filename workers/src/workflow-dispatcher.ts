@@ -1,6 +1,7 @@
 import { handleJpAlphaApi } from "./ai";
 import { handleWorkflowApi } from "./workflow-api";
-type Env={DB:D1Database;AI?:{run(model:string,input:Record<string,unknown>):Promise<any>};MEDIA_BUCKET?:R2Bucket;AI_ENABLED?:string;AI_CREDENTIAL_ENCRYPTION_KEY?:string;AI_DEFAULT_PROVIDER?:string;AI_DEFAULT_MODEL?:string;AI_MAX_OUTPUT_TOKENS?:string;OPENAI_API_KEY?:string;GROQ_API_KEY?:string;GEMINI_API_KEY?:string;XAI_API_KEY?:string;ANTHROPIC_API_KEY?:string;DEEPSEEK_API_KEY?:string;MISTRAL_API_KEY?:string;OPENROUTER_API_KEY?:string};
+import { handleRuntimeApi } from "./runtime";
+type Env={DB:D1Database;AI?:{run(model:string,input:Record<string,unknown>):Promise<any>};MEDIA_BUCKET?:R2Bucket;AI_ENABLED?:string;AI_CREDENTIAL_ENCRYPTION_KEY?:string;AI_DEFAULT_PROVIDER?:string;AI_DEFAULT_MODEL?:string;AI_MAX_OUTPUT_TOKENS?:string;BROWSER?:Fetcher;OPENAI_API_KEY?:string;GROQ_API_KEY?:string;GEMINI_API_KEY?:string;XAI_API_KEY?:string;ANTHROPIC_API_KEY?:string;DEEPSEEK_API_KEY?:string;MISTRAL_API_KEY?:string;OPENROUTER_API_KEY?:string};
 const stamp=()=>new Date().toISOString();
 async function callWorkflow(env:Env,user:string,wid:string,action:string,body:any={}){
  const req=new Request("https://internal.local/api/v1/workflows/"+wid+"/"+action,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});
@@ -14,6 +15,19 @@ async function runAgentStep(env:Env,user:string,task:string,input:any){
  const res=await handleJpAlphaApi(req,env,{sub:user},new Headers()),data:any=await res.json();
  if(!res.ok||data.status!=="succeeded")throw new Error(String(data.detail?.code||data.detail||"workflow_agent_step_failed").slice(0,120));
  return {content:String(data.content||"").slice(0,12000),provider:String(data.provider||"").slice(0,80),model:String(data.model||"").slice(0,120),usage:data.usage||{}};
+}
+async function runReadOnlyStep(env:Env,user:string,action:any){
+ if(action.type==="browser_render"){
+  const req=new Request("https://internal.local/api/v1/runtime/tools/execute",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({tool:"browser_render",arguments:{url:String(action.url||"")}})});
+  const res=await handleRuntimeApi(req,env,{sub:user},new Headers()),data:any=await res.json();if(!res.ok)throw new Error(String(data.detail||"browser_render_failed").slice(0,120));return data.result;
+ }
+ if(action.type==="http_get"){
+  const u=new URL(String(action.url||""));const host=u.hostname.toLowerCase();if(u.protocol!=="https:"||u.username||u.password||u.port&&u.port!=="443"||host==="localhost"||host.endsWith(".local")||host.endsWith(".internal")||/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host))throw new Error("workflow_http_url_unsafe");
+  const response=await fetch(u,{headers:{accept:"text/plain, text/html, application/json"},redirect:"manual",signal:AbortSignal.timeout(12000)});if([301,302,303,307,308].includes(response.status))throw new Error("workflow_http_redirect_blocked");if(!response.ok)throw new Error("workflow_http_status_"+response.status);
+  const type=(response.headers.get("content-type")||"").toLowerCase();if(!["text/","application/json"].some(x=>type.includes(x)))throw new Error("workflow_http_content_type_blocked");
+  const reader=response.body?.getReader();if(!reader)throw new Error("workflow_http_body_missing");const chunks:Uint8Array[]=[];let total=0;while(true){const part=await reader.read();if(part.done)break;total+=part.value.length;if(total>65536){await reader.cancel();throw new Error("workflow_http_response_limit")}chunks.push(part.value)}const bytes=new Uint8Array(total);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length}return {url:u.toString(),status:response.status,content_type:type,body:new TextDecoder().decode(bytes)};
+ }
+ throw new Error("unsupported_workflow_executor");
 }
 export async function dispatchQueuedWorkflows(env:Env,limit=1){
  const summary={claimed:0,completed:0,failed:0,skipped:0};
@@ -36,8 +50,7 @@ export async function dispatchQueuedWorkflows(env:Env,limit=1){
   summary.claimed++;
   const step=next.data.step,action=step.action||{};
   try{
-   if(action.type!=="jp_alpha_task")throw new Error("unsupported_workflow_executor");
-   const input=JSON.parse(run.input_json||"{}"),result=await runAgentStep(env,run.user_id,String(action.task||""),input);
+   const input=JSON.parse(run.input_json||"{}");let result:any;if(action.type==="jp_alpha_task")result=await runAgentStep(env,run.user_id,String(action.task||""),input);else result=await runReadOnlyStep(env,run.user_id,action);
    await callWorkflow(env,run.user_id,run.id,"steps/"+step.key+"/complete",{result});summary.completed++;
   }catch(e){await callWorkflow(env,run.user_id,run.id,"steps/"+step.key+"/fail",{error_code:e instanceof Error?e.message:"workflow_step_failed"});summary.failed++;}
  }
