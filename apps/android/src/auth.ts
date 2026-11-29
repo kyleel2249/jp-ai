@@ -17,15 +17,37 @@ const apiKey = process.env.EXPO_PUBLIC_FIREBASE_API_KEY || "";
 const projectId = process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID || "jopearl-ai";
 const configured = Boolean(apiKey.startsWith("AIza") && apiKey.length >= 30 && projectId === "jopearl-ai");
 const SESSION_KEY = "jopearl.firebase-session.v1";
+const REQUEST_TIMEOUT_MS = 15_000;
+// Only these answers prove the stored refresh token can never work again.
+const FATAL_REFRESH_ERRORS = [
+  "TOKEN_EXPIRED", "USER_DISABLED", "USER_NOT_FOUND", "INVALID_REFRESH_TOKEN",
+  "MISSING_REFRESH_TOKEN", "INVALID_GRANT_TYPE", "PROJECT_NUMBER_MISMATCH",
+];
 let current: StoredSession | null = null;
+let cachedUser: SessionUser | null = null;
+let refreshTask: Promise<void> | null = null;
 let restoreTask: Promise<SessionUser | null> | null = null;
 const listeners = new Set<(user: SessionUser | null) => void>();
 
 export const firebaseConfigured = configured;
 
+// Listeners hear about identity changes only. A token refresh keeps the same user object,
+// so the UI does not reload or navigate away every time a token rotates.
 function publish() {
-  const user = current ? createUser() : null;
-  listeners.forEach(listener => listener(user));
+  const previous = cachedUser;
+  const user = resolveUser();
+  if (user !== previous) listeners.forEach(listener => listener(user));
+}
+function resolveUser(): SessionUser | null {
+  if (!current) cachedUser = null;
+  else if (cachedUser?.uid !== current.uid) cachedUser = createUser();
+  return cachedUser;
+}
+async function timedFetch(url: string, init: RequestInit) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try { return await fetch(url, { ...init, signal: controller.signal }); }
+  finally { clearTimeout(timer); }
 }
 function createUser(): SessionUser {
   const record = current!;
@@ -33,7 +55,8 @@ function createUser(): SessionUser {
     uid: record.uid,
     email: record.email,
     getIdToken: async () => {
-      if (!current) throw new Error("Your session has ended. Sign in again.");
+      // A user object from an earlier sign-in must never receive another account's token.
+      if (!current || current.uid !== record.uid) throw new Error("Your session has ended. Sign in again.");
       if (current.expiresAt <= Date.now() + 60_000) await refreshSession();
       if (!current) throw new Error("Your session has expired. Sign in again.");
       return current.idToken;
@@ -59,7 +82,8 @@ function authError(message: string) {
     USER_DISABLED: "auth/user-disabled",
     TOO_MANY_ATTEMPTS_TRY_LATER: "auth/too-many-requests",
     OPERATION_NOT_ALLOWED: "auth/operation-not-allowed",
-    API_KEY_INVALID: "auth/configuration-not-found",
+    API_KEY_INVALID: "auth/api-key-not-valid",
+    "API KEY NOT VALID": "auth/api-key-not-valid",
     NETWORK_REQUEST_FAILED: "auth/network-request-failed",
   };
   const code = Object.keys(mapping).find(key => normalized.includes(key));
@@ -71,7 +95,7 @@ async function firebaseRequest<T>(endpoint: string, body: Record<string, string 
   requireConfig();
   let response: Response;
   try {
-    response = await fetch(`https://identitytoolkit.googleapis.com/v1/${endpoint}?key=${apiKey}`, {
+    response = await timedFetch(`https://identitytoolkit.googleapis.com/v1/${endpoint}?key=${apiKey}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
@@ -81,7 +105,9 @@ async function firebaseRequest<T>(endpoint: string, body: Record<string, string 
     error.code = "auth/network-request-failed";
     throw error;
   }
-  const data = await response.json() as T & { error?: { message?: string } };
+  let data: T & { error?: { message?: string } };
+  try { data = await response.json() as T & { error?: { message?: string } }; }
+  catch { throw authError("NETWORK_REQUEST_FAILED"); }
   if (!response.ok) throw authError(data.error?.message || "Authentication request failed.");
   return data;
 }
@@ -91,29 +117,39 @@ async function persist(record: StoredSession | null) {
   else await SecureStore.deleteItemAsync(SESSION_KEY);
   publish();
 }
-async function refreshSession() {
+// Concurrent callers share one refresh request.
+function refreshSession(): Promise<void> {
+  if (!refreshTask) refreshTask = performRefresh().finally(() => { refreshTask = null; });
+  return refreshTask;
+}
+async function performRefresh() {
   const previous = current;
   if (!previous) return;
   let response: Response;
+  let data: {
+    user_id?: string; id_token?: string; refresh_token?: string; expires_in?: string;
+    error?: { message?: string };
+  };
   try {
-    response = await fetch(`https://securetoken.googleapis.com/v1/token?key=${apiKey}`, {
+    response = await timedFetch(`https://securetoken.googleapis.com/v1/token?key=${apiKey}`, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: `grant_type=refresh_token&refresh_token=${encodeURIComponent(previous.refreshToken)}`,
     });
+    data = await response.json();
   } catch {
     throw authError("NETWORK_REQUEST_FAILED");
   }
-  const data = await response.json() as {
-    user_id?: string; id_token?: string; refresh_token?: string; expires_in?: string;
-    error?: { message?: string };
-  };
   if (!response.ok || !data.id_token || !data.refresh_token || !data.user_id) {
-    const failure = authError(data.error?.message || "Session refresh failed.");
-    if (failure.code !== "auth/network-request-failed") await persist(null);
-    throw failure;
+    const reason = (data.error?.message || "").toUpperCase();
+    // Outages, rate limits and malformed answers are temporary: keep the session.
+    if (!FATAL_REFRESH_ERRORS.some(code => reason.includes(code))) {
+      throw authError("NETWORK_REQUEST_FAILED");
+    }
+    if (current?.refreshToken === previous.refreshToken) await persist(null);
+    throw authError(reason);
   }
-  // A logout or newer refresh may have completed while this request was in flight.
+  // A logout or newer sign-in may have completed while this request was in flight.
   if (!current || current.refreshToken !== previous.refreshToken) return;
   await persist({
     uid: data.user_id,
@@ -131,10 +167,10 @@ async function restoreSession(): Promise<SessionUser | null> {
     current = JSON.parse(raw) as StoredSession;
     if (!current.uid || !current.refreshToken || !current.idToken) throw new Error("Invalid session");
     if (current.expiresAt <= Date.now() + 60_000) await refreshSession();
-    return current ? createUser() : null;
+    return resolveUser();
   } catch (error) {
     const code = (error as { code?: string })?.code;
-    if (code === "auth/network-request-failed" && current) return createUser();
+    if (code === "auth/network-request-failed" && current) return resolveUser();
     current = null;
     await SecureStore.deleteItemAsync(SESSION_KEY).catch(() => undefined);
     return null;
@@ -146,8 +182,9 @@ function ensureRestored() {
 }
 export function onAuthStateChanged(callback: (user: SessionUser | null) => void) {
   listeners.add(callback);
-  void ensureRestored().then(user => {
-    if (listeners.has(callback)) callback(user);
+  void ensureRestored().then(() => {
+    // Report the live session, which may be newer than the restored one.
+    if (listeners.has(callback)) callback(resolveUser());
   });
   return () => { listeners.delete(callback); };
 }

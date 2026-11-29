@@ -13,7 +13,7 @@ These values match the Jopearl AI Android application registration. The Firebase
 
 ## Configure the GitHub Actions secret
 
-The repository intentionally does not commit `google-services.json`. Add it as a GitHub Actions repository secret:
+The build reads `google-services.json` from a repository secret. Note: a copy containing the Firebase client key is currently committed at `apps/android/src/google-services.json`, contrary to this policy. No code or workflow reads it; the owner should restrict the key and decide how to handle the file and its Git history. Add it as a GitHub Actions repository secret:
 
 1. Open the `kyleel2249/jp-ai` repository.
 2. Open **Settings → Secrets and variables → Actions**.

@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "target": "es2022",
+    "module": "nodenext",
+    "lib": ["es2022", "dom"],
+    "types": [],
+    "skipLibCheck": true,
+    "rootDir": "src",
+    "outDir": ".test-build",
+    "paths": {
+      "expo-secure-store": ["./tests/types/expo-secure-store.d.ts"],
+      "@react-native-async-storage/async-storage": ["./tests/types/async-storage.d.ts"]
+    }
+  },
+  "files": ["src/sync.ts", "src/model.ts", "src/api.ts", "src/auth.ts", "src/storage.ts", "src/env.d.ts"]
+}

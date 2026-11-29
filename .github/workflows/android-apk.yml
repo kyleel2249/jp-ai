@@ -20,6 +20,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
+    # Fork pull requests receive no secrets, so a configured APK cannot be built for them.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -36,9 +38,6 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - name: Refresh npm lockfile from pinned manifest
-        working-directory: apps/android
-        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
       - name: Install JavaScript dependencies
         working-directory: apps/android
         run: npm ci
@@ -62,6 +61,9 @@ jobs:
       - name: TypeScript validation
         working-directory: apps/android
         run: npx tsc --noEmit
+      - name: Logic tests
+        working-directory: apps/android
+        run: npm test
       - name: Configure Firebase client environment
         env:
           FIREBASE_ANDROID_GOOGLE_SERVICES_JSON: ${{ secrets.FIREBASE_ANDROID_GOOGLE_SERVICES_JSON }}

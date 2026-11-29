@@ -4,13 +4,11 @@ on:
     branches: [main]
     paths:
       - "apps/android/**"
-      - "!apps/android/package-lock.json"
       - "!apps/android/android/app/JP-AI.apk"
       - ".github/workflows/android-ci.yml"
   pull_request:
     paths:
       - "apps/android/**"
-      - "!apps/android/package-lock.json"
       - "!apps/android/android/app/JP-AI.apk"
       - ".github/workflows/android-ci.yml"
   workflow_dispatch:
@@ -27,10 +25,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22.13.0"
-      - run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
       - run: npm ci
       - name: Audit dependencies (fail on high or critical)
         run: npm audit --audit-level=high
       - run: npx expo install --check
       - run: npx tsc --noEmit
+      - run: npm test
       - run: npx expo export --platform android

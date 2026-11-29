@@ -1,40 +1,65 @@
 const baseUrl = (process.env.EXPO_PUBLIC_API_BASE_URL || "").replace(/\/+$/, "");
+const REQUEST_TIMEOUT_MS = 15_000;
+const PAGE_SIZE = 100;
+const MAX_PAGES = 20;
+
+export const apiConfigured = Boolean(baseUrl);
+
+export class ApiError extends Error {
+  constructor(readonly status: number) { super(`API request failed (${status})`); this.name = "ApiError"; }
+}
+export type RemoteMessage = { id: string; role: "user" | "assistant" | "system" | "tool"; content: string; created_at: string };
+export type RemoteSummary = { id: string; title: string; updated_at: string };
+export type RemoteConversation = RemoteSummary & { messages: RemoteMessage[]; has_more?: boolean };
+
 async function request<T>(token: string, path: string, init: RequestInit = {}): Promise<T | null> {
   if (!baseUrl) return null;
-  const response = await fetch(`${baseUrl}/api/v1${path}`, {
-    ...init,
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...init.headers },
-  });
-  if (!response.ok) throw new Error(`API request failed (${response.status})`);
-  if (response.status === 204) return null;
-  return response.json() as Promise<T>;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const response = await fetch(`${baseUrl}/api/v1${path}`, {
+      ...init,
+      signal: controller.signal,
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...init.headers },
+    });
+    if (!response.ok) throw new ApiError(response.status);
+    if (response.status === 204) return null;
+    return await response.json() as T;
+  } finally { clearTimeout(timer); }
 }
-export async function listRemoteConversations(token: string) {
-  const result = await request<{items: Array<{id:string;title:string;updated_at:string}>}>(token, "/conversations");
-  return result?.items.map(c => ({ id:c.id, title:c.title, updatedAt:c.updated_at, messages:[] })) ?? null;
+const idempotency = (key?: string): Record<string, string> => (key ? { "Idempotency-Key": key } : {});
+const path = (conversationId: string) => `/conversations/${encodeURIComponent(conversationId)}`;
+
+export async function listRemoteConversations(token: string): Promise<RemoteSummary[] | null> {
+  if (!baseUrl) return null;
+  const items = new Map<string, RemoteSummary>();
+  let cursor = "";
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const result = await request<{ items: RemoteSummary[] }>(token, `/conversations?limit=${PAGE_SIZE}${cursor}`);
+    const batch = result?.items ?? [];
+    batch.forEach(item => items.set(item.id, item));
+    const last = batch[batch.length - 1];
+    if (batch.length < PAGE_SIZE || !last) break;
+    cursor = `&before=${encodeURIComponent(last.updated_at)}&before_id=${encodeURIComponent(last.id)}`;
+  }
+  return [...items.values()];
 }
 export async function getRemoteConversation(token: string, conversationId: string) {
-  if (conversationId.startsWith("local-")) return null;
-  return request<{id:string;title:string;updated_at:string;messages:Array<{id:string;role:"user";content:string;created_at:string}>}>(
-    token, `/conversations/${encodeURIComponent(conversationId)}`
-  );
+  return request<RemoteConversation>(token, path(conversationId));
 }
-export async function createRemoteConversation(token: string, title: string) {
-  return request<{id:string}>(token, "/conversations", { method:"POST", body:JSON.stringify({title}) });
+export async function createRemoteConversation(token: string, title: string, key?: string) {
+  return request<{ id: string; title?: string }>(token, "/conversations", {
+    method: "POST", headers: idempotency(key), body: JSON.stringify({ title }),
+  });
 }
-export async function appendRemoteMessage(token: string, conversationId: string, content: string) {
-  if (conversationId.startsWith("local-")) return null;
-  return request(token, `/conversations/${encodeURIComponent(conversationId)}/messages`, {
-    method:"POST", body:JSON.stringify({role:"user",content}),
+export async function appendRemoteMessage(token: string, conversationId: string, content: string, key?: string) {
+  return request<{ id: string }>(token, `${path(conversationId)}/messages`, {
+    method: "POST", headers: idempotency(key), body: JSON.stringify({ role: "user", content }),
   });
 }
 export async function renameRemoteConversation(token: string, conversationId: string, title: string) {
-  if (conversationId.startsWith("local-")) return null;
-  return request(token, `/conversations/${encodeURIComponent(conversationId)}`, {
-    method:"PATCH", body:JSON.stringify({title}),
-  });
+  return request<RemoteSummary>(token, path(conversationId), { method: "PATCH", body: JSON.stringify({ title }) });
 }
-export async function deleteRemoteConversation(tokenPromise: Promise<string>, conversationId: string) {
-  if (!baseUrl || conversationId.startsWith("local-")) return null;
-  return request(await tokenPromise, `/conversations/${encodeURIComponent(conversationId)}`, { method:"DELETE" });
+export async function deleteRemoteConversation(token: string, conversationId: string) {
+  return request<null>(token, path(conversationId), { method: "DELETE" });
 }

@@ -1,13 +1,19 @@
-import { useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import {
   ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable,
-  SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TextInput, View, Modal,
+  SafeAreaView, ScrollView, Share, StatusBar, StyleSheet, AppState, Text, TextInput, View, Modal,
 } from "react-native";
 import { onAuthStateChanged, signIn, signUp, resetPassword, logOut, firebaseConfigured, type SessionUser } from "./src/auth";
-import { listRemoteConversations, getRemoteConversation, createRemoteConversation, appendRemoteMessage, deleteRemoteConversation, renameRemoteConversation } from "./src/api";
+import { apiConfigured, listRemoteConversations, getRemoteConversation, createRemoteConversation, appendRemoteMessage, deleteRemoteConversation, renameRemoteConversation } from "./src/api";
+import { createSyncEngine, pendingCount, type SyncApi } from "./src/sync";
 import { loadConversations, saveConversations, type LocalConversation, type LocalMessage } from "./src/storage";
 
 type Screen = "auth" | "home" | "chat";
+type SyncState = "idle" | "syncing" | "synced" | "offline";
+const syncApi: SyncApi = {
+  list: listRemoteConversations, get: getRemoteConversation, create: createRemoteConversation,
+  append: appendRemoteMessage, rename: renameRemoteConversation, remove: deleteRemoteConversation,
+};
 const newId = () => `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
 export default function App() {
@@ -27,7 +33,33 @@ export default function App() {
   const [renameTitle, setRenameTitle] = useState("");
   const [screen, setScreen] = useState<Screen>("auth");
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
-  const active = useMemo(() => conversations.find(c => c.id === activeId) ?? null, [conversations, activeId]);
+  const [query, setQuery] = useState("");
+  const [syncState, setSyncState] = useState<SyncState>("idle");
+  const [storageError, setStorageError] = useState("");
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  // The ref is the newest state; async sync steps read it without stale closures.
+  const conversationsRef = useRef<LocalConversation[]>([]);
+  const engineRef = useRef<ReturnType<typeof createSyncEngine> | null>(null);
+  const update = useCallback((change: (items: LocalConversation[]) => LocalConversation[]) => {
+    conversationsRef.current = change(conversationsRef.current);
+    setConversations(conversationsRef.current);
+  }, []);
+  const active = useMemo(() => conversations.find(c => c.id === activeId && !c.deleted) ?? null, [conversations, activeId]);
+  const visible = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return conversations.filter(c => !c.deleted && (!needle || c.title.toLowerCase().includes(needle)
+      || c.messages.some(m => m.content.toLowerCase().includes(needle))));
+  }, [conversations, query]);
+  const total = useMemo(() => conversations.filter(c => !c.deleted).length, [conversations]);
+  const waiting = useMemo(() => pendingCount(conversations), [conversations]);
+
+  const runSync = useCallback(async (conversationId?: string) => {
+    const engine = engineRef.current;
+    if (!apiConfigured || !engine) return;
+    setSyncState("syncing");
+    const result = conversationId ? await engine.open(conversationId) : await engine.sync();
+    if (engineRef.current === engine) setSyncState(result);
+  }, []);
 
   useEffect(() => onAuthStateChanged((next) => {
     setUser(next);
@@ -36,28 +68,39 @@ export default function App() {
   }), []);
 
   useEffect(() => {
-    if (!user) { setConversations([]); setActiveId(null); setStorageReady(false); return; }
-    setStorageReady(false);
+    update(() => []);
+    setActiveId(null); setStorageReady(false); setStorageError(""); setSyncState("idle"); setQuery("");
+    if (!user) return;
     let alive = true;
     (async () => {
-      const local = await loadConversations(user.uid);
+      let local: LocalConversation[];
+      try { local = await loadConversations(user.uid); }
+      catch {
+        if (alive) setStorageError("Saved conversations could not be read. Nothing has been overwritten.");
+        return;
+      }
       if (!alive) return;
-      setConversations(local);
+      update(() => local);
       setStorageReady(true);
-      try {
-        const remote = await listRemoteConversations(await user.getIdToken());
-        if (!alive || !remote) return;
-        // Merge server-owned records without discarding locally saved offline drafts.
-        const merged = [...remote.filter(r => !local.some(l => l.id === r.id)), ...local];
-        setConversations(merged);
-        await saveConversations(user.uid, merged);
-      } catch { /* Offline mode remains usable; sync resumes when API is configured. */ }
+      // Changes from a previous account's requests are ignored once this effect is cleaned up.
+      engineRef.current = createSyncEngine(syncApi, {
+        read: () => (alive ? conversationsRef.current : []),
+        update: change => { if (alive) update(change); },
+      }, user.getIdToken);
+      void runSync();
     })();
-    return () => { alive = false; };
-  }, [user]);
+    return () => { alive = false; engineRef.current = null; };
+  }, [user, loadAttempt, update, runSync]);
 
   useEffect(() => {
-    if (user && storageReady) void saveConversations(user.uid, conversations);
+    const subscription = AppState.addEventListener("change", state => { if (state === "active") void runSync(); });
+    return () => subscription.remove();
+  }, [runSync]);
+
+  useEffect(() => {
+    if (user && storageReady) saveConversations(user.uid, conversations)
+      .then(() => setStorageError(""))
+      .catch(() => setStorageError("Changes could not be saved on this device."));
   }, [user, conversations, storageReady]);
 
   const submitAuth = async () => {
@@ -71,66 +114,66 @@ export default function App() {
     finally { setBusy(false); }
   };
 
-  const createConversation = async () => {
-    if (!user) return;
+  const createConversation = () => {
+    if (!user || !storageReady) return;
     const item: LocalConversation = { id: newId(), title: "New conversation", updatedAt: new Date().toISOString(), messages: [] };
-    setConversations(prev => [item, ...prev]);
+    update(prev => [item, ...prev]);
     setActiveId(item.id);
     setScreen("chat");
-    try {
-      const remote = await createRemoteConversation(await user.getIdToken(), item.title);
-      if (remote) {
-        setConversations(prev => prev.map(c => c.id === item.id ? { ...c, id: remote.id } : c));
-        setActiveId(remote.id);
-      }
-    } catch { /* Keep local conversation until the API is available. */ }
+    void runSync(item.id);
   };
 
-  const sendMessage = async () => {
+  const sendMessage = () => {
     const content = draft.trim();
     if (!content || !active || !user) return;
     setDraft("");
-    const message: LocalMessage = { id: newId(), role: "user", content, createdAt: new Date().toISOString() };
-    setConversations(prev => prev.map(c => c.id === active.id
-      ? { ...c, title: c.messages.length ? c.title : content.slice(0, 48), updatedAt: message.createdAt, messages: [...c.messages, message] }
-      : c));
-    try { await appendRemoteMessage(await user.getIdToken(), active.id, content); }
-    catch { /* Local-first: the message remains saved on this device. */ }
+    const message: LocalMessage = { id: newId(), role: "user", content, createdAt: new Date().toISOString(), pending: true };
+    update(prev => prev.map(c => {
+      if (c.id !== active.id) return c;
+      const first = !c.messages.length;
+      return { ...c, title: first ? content.slice(0, 48) : c.title, titleDirty: first || c.titleDirty, updatedAt: message.createdAt, messages: [...c.messages, message] };
+    }));
+    void runSync(active.id);
     requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
   };
 
-  const openConversation = async (id: string) => {
+  const openConversation = (id: string) => {
     setActiveId(id); setScreen("chat");
-    if (!user || id.startsWith("local-")) return;
-    try {
-      const remote = await getRemoteConversation(await user.getIdToken(), id);
-      if (!remote) return;
-      const messages: LocalMessage[] = remote.messages.map(m => ({
-        id: m.id, role: "user", content: m.content, createdAt: m.created_at,
-      }));
-      setConversations(prev => prev.map(c => c.id === id ? { ...c, title: remote.title, updatedAt: remote.updated_at, messages } : c));
-    } catch { /* Keep the locally cached conversation visible when offline. */ }
+    void runSync(id);
   };
-  const saveRename = async () => {
+  const saveRename = () => {
     const id = renameId;
     const title = renameTitle.trim();
     if (!id || !title || !user) return;
-    setConversations(prev => prev.map(c => c.id === id ? { ...c, title, updatedAt: new Date().toISOString() } : c));
+    update(prev => prev.map(c => c.id === id ? { ...c, title, titleDirty: true, updatedAt: new Date().toISOString() } : c));
     setRenameId(null);
-    try { await renameRemoteConversation(await user.getIdToken(), id, title); }
-    catch { Alert.alert("Saved on this device", "The title could not be synced to the server yet."); }
+    void runSync(id);
   };
 
   const removeConversation = (id: string) => {
     Alert.alert("Delete conversation?", "This removes the conversation from this device and, when connected, the server.", [
       { text: "Cancel", style: "cancel" },
       { text: "Delete", style: "destructive", onPress: () => {
-        setConversations(prev => prev.filter(c => c.id !== id));
+        // A conversation that may exist on the server stays as a hidden marker until deletion succeeds.
+        update(prev => prev.flatMap(c => c.id !== id ? [c]
+          : apiConfigured && !c.remoteGone ? [{ ...c, deleted: true }] : []));
         if (activeId === id) { setActiveId(null); setScreen("home"); }
-        if (user) void deleteRemoteConversation(user.getIdToken(), id).catch(() => undefined);
+        void runSync(id);
       }},
     ]);
   };
+
+  const shareConversation = (item: LocalConversation) => {
+    const body = item.messages.map(m => `[${new Date(m.createdAt).toLocaleString()}] ${m.role === "user" ? "You" : m.role}: ${m.content}`).join("\n\n");
+    void Share.share({ title: item.title, message: `${item.title}\n\n${body || "No messages yet."}` })
+      .catch(() => Alert.alert("Could not share", "This conversation could not be shared."));
+  };
+
+  const syncLabel = !apiConfigured ? "Saved on this device · cloud sync not configured"
+    : syncState === "syncing" ? "Syncing…"
+    : waiting > 0 ? `${waiting} change${waiting === 1 ? "" : "s"} waiting to sync · tap to retry`
+    : syncState === "offline" ? "Offline · tap to retry"
+    : syncState === "synced" ? "All changes synced" : "Tap to sync";
 
   if (!authReady) return <SafeAreaView style={styles.safe}><StatusBar barStyle="light-content" /><View style={styles.center}><ActivityIndicator color="#9B8CFF" /><Text style={styles.muted}>Preparing Jopearl AI…</Text></View></SafeAreaView>;
 
@@ -186,26 +229,30 @@ export default function App() {
           <Text style={styles.homeTitle}>Good to see you.</Text>
           <Text style={styles.subheading}>What would you like to work on?</Text>
           <Pressable style={styles.newChat} onPress={createConversation}><Text style={styles.newChatIcon}>＋</Text><View style={styles.flex}><Text style={styles.newChatTitle}>Start a conversation</Text><Text style={styles.newChatSub}>Open a fresh workspace</Text></View><Text style={styles.arrow}>›</Text></Pressable>
-          <View style={styles.sectionRow}><Text style={styles.sectionTitle}>Recent conversations</Text><Text style={styles.count}>{conversations.length}</Text></View>
-          {conversations.length === 0 ? <View style={styles.empty}><Text style={styles.emptyIcon}>✧</Text><Text style={styles.emptyTitle}>Your space is ready</Text><Text style={styles.muted}>Start a conversation. Your messages are saved on this device.</Text></View> :
-            conversations.map(c => <Pressable key={c.id} onPress={() => openConversation(c.id)} onLongPress={() => { setRenameId(c.id); setRenameTitle(c.title); }} style={styles.conversation}><View style={styles.conversationIcon}><Text style={styles.conversationGlyph}>◈</Text></View><View style={styles.flex}><Text style={styles.conversationTitle} numberOfLines={1}>{c.title}</Text><Text style={styles.conversationMeta}>{c.messages.length} messages · {new Date(c.updatedAt).toLocaleDateString()}</Text></View><Pressable onPress={() => Alert.alert("Conversation actions", c.title, [
-              { text: "Cancel", style: "cancel" },
+          <View style={styles.sectionRow}><Text style={styles.sectionTitle}>Recent conversations</Text><Text style={styles.count}>{total}</Text></View>
+          <Pressable accessibilityRole="button" disabled={!apiConfigured || syncState === "syncing"} onPress={() => void runSync()} style={styles.syncRow}><Text style={styles.syncText}>{syncLabel}</Text></Pressable>
+          {!!storageError && <Pressable accessibilityRole="button" onPress={() => setLoadAttempt(n => n + 1)} disabled={storageReady}><Text accessibilityLiveRegion="polite" style={styles.error}>{storageError}{storageReady ? "" : " Tap to try again."}</Text></Pressable>}
+          {total > 0 && <TextInput value={query} onChangeText={setQuery} placeholder="Search titles and messages" placeholderTextColor="#777D9A" accessibilityLabel="Search conversations" autoCorrect={false} style={styles.field} />}
+          {total === 0 ? <View style={styles.empty}><Text style={styles.emptyIcon}>✧</Text><Text style={styles.emptyTitle}>Your space is ready</Text><Text style={styles.muted}>Start a conversation. Your messages are saved on this device.</Text></View> :
+            visible.length === 0 ? <Text style={styles.muted}>No conversations match your search.</Text> :
+            visible.map(c => <Pressable key={c.id} onPress={() => openConversation(c.id)} onLongPress={() => { setRenameId(c.id); setRenameTitle(c.title); }} style={styles.conversation}><View style={styles.conversationIcon}><Text style={styles.conversationGlyph}>◈</Text></View><View style={styles.flex}><Text style={styles.conversationTitle} numberOfLines={1}>{c.title}</Text><Text style={styles.conversationMeta}>{c.messages.length} messages · {new Date(c.updatedAt).toLocaleDateString()}</Text></View><Pressable onPress={() => Alert.alert("Conversation actions", c.title, [
+              { text: "Share", onPress: () => shareConversation(c) },
               { text: "Rename", onPress: () => { setRenameId(c.id); setRenameTitle(c.title); } },
               { text: "Delete", style: "destructive", onPress: () => removeConversation(c.id) },
-            ])} hitSlop={12}><Text style={styles.delete}>⋯</Text></Pressable></Pressable>)
+            ], { cancelable: true })} hitSlop={12} accessibilityRole="button" accessibilityLabel={`Actions for ${c.title}`}><Text style={styles.delete}>⋯</Text></Pressable></Pressable>)
           }
           <View style={styles.notice}><Text style={styles.noticeTitle}>Phase 1 · Foundation</Text><Text style={styles.noticeText}>Your account and conversation workspace are ready. AI model responses will be activated in the next phase.</Text></View>
         </ScrollView>
       ) : (
-        <View style={styles.flex}>
-          <View style={styles.chatHead}><Pressable onPress={() => setScreen("home")}><Text style={styles.back}>‹  Chats</Text></Pressable><Text style={styles.chatTitle} numberOfLines={1}>{active?.title ?? "Conversation"}</Text></View>
+        <KeyboardAvoidingView style={styles.flex} behavior="padding">
+          <View style={styles.chatHead}><Pressable onPress={() => setScreen("home")}><Text style={styles.back}>‹  Chats</Text></Pressable><Text style={styles.chatTitle} numberOfLines={1}>{active?.title ?? "Conversation"}</Text>{!!storageError && <Text style={styles.error}>{storageError}</Text>}{!!active?.remoteGone && <Text style={styles.syncText}>Removed from the server. This copy stays on this device.</Text>}</View>
           <ScrollView ref={scrollRef} contentContainerStyle={styles.messages} onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}>
             {!active?.messages.length ? <View style={styles.empty}><Text style={styles.emptyIcon}>✧</Text><Text style={styles.emptyTitle}>Start with a thought</Text><Text style={styles.muted}>Your conversation will be saved as you go.</Text></View> :
-              active.messages.map(m => <View key={m.id} style={styles.message}><Text style={styles.messageRole}>YOU</Text><Text style={styles.messageText}>{m.content}</Text></View>)}
+              active.messages.map(m => <View key={m.id} style={[styles.message, m.role !== "user" && styles.reply]}><Text style={styles.messageRole}>{m.role === "user" ? "YOU" : m.role.toUpperCase()}</Text><Text selectable style={styles.messageText}>{m.content}</Text>{apiConfigured && (m.pending || m.rejected) && <Text style={styles.messageStatus}>{m.rejected ? "Not accepted by server · saved here" : "Waiting to sync"}</Text>}</View>)}
             <View style={styles.notice}><Text style={styles.noticeTitle}>AI responses coming in Phase 2</Text><Text style={styles.noticeText}>Your messages are saved. The model gateway is not connected yet.</Text></View>
           </ScrollView>
-          <View style={styles.composer}><TextInput value={draft} onChangeText={setDraft} placeholder="Write a message…" placeholderTextColor="#777D9A" style={styles.composerInput} multiline maxLength={100000} /><Pressable onPress={sendMessage} disabled={!draft.trim()} style={[styles.send, !draft.trim() && styles.disabled]}><Text style={styles.sendText}>↑</Text></Pressable></View>
-        </View>
+          <View style={styles.composer}><TextInput value={draft} onChangeText={setDraft} placeholder="Write a message…" placeholderTextColor="#777D9A" style={styles.composerInput} multiline maxLength={100000} /><Pressable accessibilityRole="button" accessibilityLabel="Send message" onPress={sendMessage} disabled={!draft.trim()} style={[styles.send, !draft.trim() && styles.disabled]}><Text style={styles.sendText}>↑</Text></Pressable></View>
+        </KeyboardAvoidingView>
       )}
       <Modal visible={Boolean(renameId)} transparent animationType="fade" onRequestClose={() => setRenameId(null)}>
         <View style={styles.modalBackdrop}>
@@ -244,7 +291,8 @@ function friendlyError(error: unknown): string {
 }
 
 const styles = StyleSheet.create({
-  safe:{flex:1,backgroundColor:"#090B18"},flex:{flex:1},center:{flex:1,alignItems:"center",justifyContent:"center",gap:14},authWrap:{flexGrow:1,justifyContent:"center",padding:24,paddingBottom:40},
+  safe:{flex:1,backgroundColor:"#090B18",paddingTop:Platform.OS === "android" ? StatusBar.currentHeight ?? 0 : 0},
+  syncRow:{minHeight:44,justifyContent:"center"},syncText:{color:"#9CA3C2",fontSize:11},messageStatus:{color:"#C8BEFF",fontSize:10,marginTop:6},reply:{alignSelf:"flex-start",backgroundColor:"#1B2038"},flex:{flex:1},center:{flex:1,alignItems:"center",justifyContent:"center",gap:14},authWrap:{flexGrow:1,justifyContent:"center",padding:24,paddingBottom:40},
   brandBlock:{alignItems:"center",marginBottom:36},logo:{width:72,height:72,borderRadius:24,backgroundColor:"#25205A",borderWidth:1,borderColor:"#766BFF",alignItems:"center",justifyContent:"center",marginBottom:18},logoGlyph:{fontSize:36,color:"#B6A9FF"},
   brandName:{fontSize:34,fontWeight:"800",color:"#F5F6FF",letterSpacing:-1},accent:{color:"#9B8CFF"},brandTag:{color:"#858BAA",fontSize:9,fontWeight:"800",letterSpacing:3,marginTop:7},
   heading:{fontSize:27,fontWeight:"800",color:"#F5F6FF",textAlign:"center"},subheading:{fontSize:14,color:"#9CA3C2",textAlign:"center",marginTop:8,marginBottom:24},
