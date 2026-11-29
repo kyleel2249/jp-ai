@@ -9,41 +9,48 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
-      D1_DATABASE_ID: ${{ vars.CLOUDFLARE_D1_DATABASE_ID }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Validate Cloudflare configuration
+      - name: Validate Cloudflare credentials
         run: |
           test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Add CLOUDFLARE_API_TOKEN as a GitHub Actions secret."; exit 1; }
           test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::Add CLOUDFLARE_ACCOUNT_ID as a GitHub Actions secret or variable."; exit 1; }
-          test -n "$D1_DATABASE_ID" || { echo "::error::Add CLOUDFLARE_D1_DATABASE_ID as a GitHub Actions variable."; exit 1; }
       - name: Install Worker dependencies
         working-directory: workers
         run: |
           npm install --package-lock-only
           npm ci
-      - name: Bind the provisioned D1 database
+      - name: Discover the existing D1 database by its exact name
         working-directory: workers
-        env:
-          D1_DATABASE_ID: ${{ vars.CLOUDFLARE_D1_DATABASE_ID }}
         run: |
           python - <<'PY'
-          import os
+          import json, os, urllib.request
+          account = os.environ["CLOUDFLARE_ACCOUNT_ID"]
+          token = os.environ["CLOUDFLARE_API_TOKEN"]
+          url = f"https://api.cloudflare.com/client/v4/accounts/{account}/d1/database"
+          req = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"})
+          with urllib.request.urlopen(req, timeout=30) as response:
+              payload = json.load(response)
+          if not payload.get("success"):
+              raise SystemExit("Cloudflare D1 listing failed; verify D1 Edit permission.")
+          matches = [item for item in payload.get("result", []) if item.get("name") == "jopearl-ai"]
+          if len(matches) != 1 or not matches[0].get("uuid"):
+              raise SystemExit("Expected exactly one D1 database named jopearl-ai. Create it in this Cloudflare account first.")
           from pathlib import Path
           path = Path("wrangler.toml")
           content = path.read_text()
           placeholder = "REPLACE_WITH_CLOUDFLARE_D1_DATABASE_ID"
-          database_id = os.environ["D1_DATABASE_ID"]
           if placeholder not in content:
               raise SystemExit("Expected D1 database placeholder was not found.")
-          path.write_text(content.replace(placeholder, database_id))
+          path.write_text(content.replace(placeholder, matches[0]["uuid"]))
+          print("Resolved D1 database jopearl-ai successfully.")
           PY
       - name: Apply all D1 migrations remotely
         working-directory: workers
@@ -52,9 +59,32 @@ jobs:
         working-directory: workers
         run: |
           grep -q 'PAPER_TRADING_ENABLED = "false"' wrangler.toml
-          npm run deploy
-      - name: Verify live health and readiness
+          npm run deploy 2>&1 | tee deploy.log
+      - name: Verify deployed health and D1/KV readiness
+        working-directory: workers
         run: |
-          URL="https://jopearl-ai-api.${CLOUDFLARE_ACCOUNT_ID}.workers.dev"
-          echo "Worker deployment completed. Confirm its assigned workers.dev URL in the Wrangler output."
-          echo "Configured deployment target: $URL"
+          python - <<'PY'
+          import re, time, urllib.request
+          log = open("deploy.log", encoding="utf-8").read()
+          urls = re.findall(r"https://[A-Za-z0-9.-]+\.workers\.dev", log)
+          if not urls:
+              raise SystemExit("Wrangler did not report a workers.dev URL; inspect deploy output.")
+          base = urls[-1].rstrip("/")
+          for path in ("/health", "/ready"):
+              last = None
+              for _ in range(8):
+                  try:
+                      with urllib.request.urlopen(base + path, timeout=15) as response:
+                          data = response.read().decode()
+                          if response.status == 200:
+                              print(path + ": " + data)
+                              last = None
+                              break
+                          last = data
+                  except Exception as exc:
+                      last = str(exc)
+                  time.sleep(5)
+              if last is not None:
+                  raise SystemExit(path + " verification failed: " + last)
+          print("PUBLIC_API_BASE_URL=" + base)
+          PY

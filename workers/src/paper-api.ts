@@ -166,7 +166,8 @@ export async function handlePaperApi(request:Request,env:Env,user:User,headers:H
     engine.warmUp(candles);
    }else{
     if(engine.state.candles.length<60)return response(409,{detail:"Load at least 60 closed candles using warmup:true before execution"},headers);
-    const orderFlow=env.ORDERBOOK_ENABLED==="true"&&["crypto","perpetual"].includes(row.asset_class)?await fetchOrderFlow(row.symbol,row.asset_class):undefined;
+    const orderMarket=row.asset_class==="perpetual"?"perpetual":row.asset_class==="crypto"?"crypto":null;
+    const orderFlow=env.ORDERBOOK_ENABLED==="true"&&orderMarket?await fetchOrderFlow(row.symbol,orderMarket):undefined;
     for(let index=0;index<candles.length;index++){
      const gate=orderFlow?(index===candles.length-1?orderFlow:null):undefined;
      if(engine.step(candles[index],true,gate))processed++;

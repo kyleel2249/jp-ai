@@ -60,9 +60,9 @@ export function analyzeOrderFlow(symbol:string, depth:any, trades:any[], candles
     absorption,rejection,trend:{intervals,aligned},signal:{side:long?"long":short?"short":"none",confidence,qualified:long||short,reasons},
     risk:{engine_required:true,risk_per_trade_pct:.5,max_daily_loss_pct:2,max_drawdown_pct:8,execution:"disabled",note:"Advisory signal only. Any future paper entry must pass the existing deterministic PaperEngine sizing, cost, stop, daily-loss and drawdown checks. No live orders are supported."}};
 }
-export async function fetchOrderFlow(symbol:string):Promise<OrderFlowSnapshot>{
+export async function fetchOrderFlow(symbol:string,market:"crypto"|"perpetual"="perpetual"):Promise<OrderFlowSnapshot>{
   if(!/^[A-Z0-9]{5,20}$/.test(symbol))throw new Error("Invalid symbol");
-  const base="https://fapi.binance.com/fapi/v1/",q="symbol="+encodeURIComponent(symbol);
+  const base=market==="perpetual"?"https://fapi.binance.com/fapi/v1/":"https://api.binance.com/api/v3/",q="symbol="+encodeURIComponent(symbol);
   const [depth,trades,k1,k5,k15]=await Promise.all([
     getJson(base+"depth?"+q+"&limit=100"),getJson(base+"aggTrades?"+q+"&limit=1000"),
     getJson(base+"klines?"+q+"&interval=1m&limit=60"),getJson(base+"klines?"+q+"&interval=5m&limit=60"),
