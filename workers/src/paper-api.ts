@@ -28,7 +28,7 @@ async function owned(db:D1Database,id:string,userId:string){
 }
 function parseBatch(raw:any){
  if(!object(raw)||!Array.isArray(raw.candles)||raw.candles.length<1||raw.candles.length>1000)throw new InputError("candles must contain 1 to 1000 closed candles");
- const candles=raw.candles.map(parseCandle);
+ let candles:any[];try{candles=raw.candles.map(parseCandle);}catch(e){throw new InputError(e instanceof Error?e.message:"Invalid candle");}
  for(let i=1;i<candles.length;i++)if(candles[i][0]<=candles[i-1][0])throw new InputError("Candles must be in strictly increasing time order");
  if(candles.at(-1)![0]>Math.floor(Date.now()/1000)+60)throw new InputError("Candle time is in the future");
  return candles;
