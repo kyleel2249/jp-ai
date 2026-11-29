@@ -11,7 +11,8 @@ export async function dispatchQueuedAgentJobs(env:Env,limit=1){
   await env.DB.prepare("UPDATE agent_jobs SET status='failed',error_code='retry_budget_exhausted',lease_owner=NULL,lease_until=NULL,updated_at=? WHERE status='running' AND lease_until<=? AND attempt_count>=max_attempts").bind(now,now).run();
   const candidate=await env.DB.prepare("SELECT * FROM agent_jobs WHERE ((status='queued' AND available_at<=?) OR (status='running' AND lease_until<=?)) AND attempt_count<max_attempts ORDER BY priority DESC,available_at ASC,created_at ASC LIMIT 1").bind(now,now).first<any>();
   if(!candidate)break;
-  const leaseUntil=new Date(Date.now()+Math.max(60000,Math.min(360000,Number(JSON.parse(candidate.budget_json||"{}").max_wall_seconds||300)*1000+30000))).toISOString();
+  const maxWallSeconds=Math.max(5,Math.min(300,Number(JSON.parse(candidate.budget_json||"{}").max_wall_seconds||300)));
+  const leaseUntil=new Date(Date.now()+Math.max(60000,Math.min(360000,maxWallSeconds*1000+30000))).toISOString();
   const claimed=await env.DB.prepare("UPDATE agent_jobs SET status='running',lease_owner=?,lease_until=?,attempt_count=attempt_count+1,updated_at=? WHERE id=? AND ((status='queued' AND available_at<=?) OR (status='running' AND lease_until<=?))").bind(workerId,leaseUntil,now,candidate.id,now,now).run();
   if(claimed.meta?.changes!==1)continue;
   summary.claimed++;
@@ -37,7 +38,8 @@ export async function dispatchQueuedAgentJobs(env:Env,limit=1){
     payload={status:"succeeded",content:latest.content,message_id:latest.id,provider:"persisted",model:"persisted",specialists:[]};
    }else{
     const request=new Request("https://internal.local/api/v1/jp-alpha/run",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({task:task.slice(0,30000),conversation_id:conversationId,mode:"fast",max_tokens:Number(JSON.parse(candidate.budget_json||"{}").max_tokens||4000)})});
-    const response=await handleJpAlphaApi(request,env,{sub:candidate.user_id},new Headers());
+    let wallTimer:any;
+    const response=await Promise.race([handleJpAlphaApi(request,env,{sub:candidate.user_id},new Headers()),new Promise<Response>((_,reject)=>{wallTimer=setTimeout(()=>reject(new Error("job_wall_time_budget_exceeded")),maxWallSeconds*1000)})]).finally(()=>{if(wallTimer)clearTimeout(wallTimer)}) as Response;
     payload=await response.json() as any;
     if(!response.ok||payload.status!=="succeeded")throw new Error(String(payload.detail?.code||payload.detail||"agent_execution_failed").slice(0,120));
    }
