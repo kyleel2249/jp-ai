@@ -68,9 +68,9 @@ function makePlan(prompt:string,format:string){
  return {title:"UGC concept: "+prompt.slice(0,70),format,aspect_ratio:"9:16",platforms:["TikTok","Instagram Reels","YouTube Shorts"],estimated_duration_seconds:17,script,scenes,subtitles_srt:srt,production_notes:["Use genuine product footage or label AI-generated visuals.","Keep captions inside safe margins.","Disclose sponsorships and avoid fabricated personal testimonials."]};
 }
 async function usage(env:Env,user:string){
- const d=day(),r=await env.DB.prepare("SELECT images,speech_chars FROM media_usage_daily WHERE user_id=? AND usage_date=?").bind(user,d).first<any>();
- const g=await env.DB.prepare("SELECT images,speech_chars FROM media_global_usage_daily WHERE usage_date=?").bind(d).first<any>();
- return {date_utc:d,limits:{images_per_user:"unlimited",speech_characters_per_user:"unlimited",global_images:"unlimited",global_speech_characters:"unlimited"},used:{images:r?.images||0,speech_characters:r?.speech_chars||0,global_images:g?.images||0,global_speech_characters:g?.speech_chars||0},remaining:null,reset:"00:00 UTC"};
+ const d=day(),r=await env.DB.prepare("SELECT images,speech_chars,videos FROM media_usage_daily WHERE user_id=? AND usage_date=?").bind(user,d).first<any>();
+ const g=await env.DB.prepare("SELECT images,speech_chars,videos FROM media_global_usage_daily WHERE usage_date=?").bind(d).first<any>();
+ return {date_utc:d,limits:{images_per_user:"unlimited",speech_characters_per_user:"unlimited",global_images:"unlimited",global_speech_characters:"unlimited",videos_per_user:1,global_videos:3},used:{images:r?.images||0,speech_characters:r?.speech_chars||0,videos:r?.videos||0,global_images:g?.images||0,global_speech_characters:g?.speech_chars||0,global_videos:g?.videos||0},remaining:null,reset:"00:00 UTC"};
 }
 async function generatePlan(env:Env,prompt:string,format:string){
  const fallback=makePlan(prompt,format);
