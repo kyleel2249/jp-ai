@@ -9,3 +9,8 @@
   }
   respond "Not found" 404
 }
+
+{$BROWSER_DOMAIN} {
+  encode zstd gzip
+  reverse_proxy browser-worker:8081
+}
