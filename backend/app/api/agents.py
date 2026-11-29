@@ -443,3 +443,9 @@ TEAMS = {
 }
 
 
+
+
+# Extend the original 16-role teams with domain specialists. These profiles share
+# the existing secure dispatcher, per-user throttling, and execution ledger.
+from app.api.workforce_catalog import WORKFORCE_AGENTS
+AGENTS.update(WORKFORCE_AGENTS)
