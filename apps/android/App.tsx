@@ -4,7 +4,7 @@ import {
   SafeAreaView, ScrollView, Share, StatusBar, StyleSheet, AppState, Text, TextInput, View, Modal,
 } from "react-native";
 import { onAuthStateChanged, signIn, signUp, resetPassword, logOut, firebaseConfigured, sessionIsSaved, type SessionUser } from "./src/auth";
-import { apiConfigured, listRemoteConversations, getRemoteConversation, createRemoteConversation, appendRemoteMessage, deleteRemoteConversation, renameRemoteConversation, generateAssistantResponse, dispatchAgent, listMemories, createMemory, updateMemory, deleteMemory, listProviderPresets, listProviderCredentials, addProviderCredential, updateProviderCredential, deleteProviderCredential, uploadRuntimeFile, listRuntimeFiles, deleteRuntimeFile, exportRuntimeFile, runtimeFileDownloadUrl, listMcpApprovals, decideMcpApproval, askAboutRuntimeImage, ocrRuntimeImage, transcribeRuntimeAudio, runCodeInterpreter, type McpApproval, type RuntimeFile, type SpecialistAgent, type MemoryKind, type UserMemory, type ProviderId, type ProviderPreset, type ProviderCredential, type JPAlphaMode } from "./src/api";
+import { apiConfigured, listRemoteConversations, getRemoteConversation, createRemoteConversation, appendRemoteMessage, deleteRemoteConversation, renameRemoteConversation, generateAssistantResponse, generateAssistantResponseStream, dispatchAgent, listMemories, createMemory, updateMemory, deleteMemory, listProviderPresets, listProviderCredentials, addProviderCredential, updateProviderCredential, deleteProviderCredential, uploadRuntimeFile, listRuntimeFiles, deleteRuntimeFile, exportRuntimeFile, runtimeFileDownloadUrl, listMcpApprovals, decideMcpApproval, askAboutRuntimeImage, ocrRuntimeImage, transcribeRuntimeAudio, runCodeInterpreter, type McpApproval, type RuntimeFile, type SpecialistAgent, type MemoryKind, type UserMemory, type ProviderId, type ProviderPreset, type ProviderCredential, type JPAlphaMode } from "./src/api";
 import { createSyncEngine, pendingCount, type SyncApi } from "./src/sync";
 import TradingScreen from "./src/TradingScreen";
 import HomeDashboard from "./src/HomeDashboard";
@@ -254,8 +254,19 @@ export default function App() {
         }
         const token = await user.getIdToken();
         const attachmentIds = pendingAttachments.map(file => file.id);
+        const streamMessageId = selectedAgent === "general" ? "assistant-stream-" + messageId : undefined;
+        if (streamMessageId) update(items => items.map(item => item.id !== conversationId ? item : ({
+          ...item, messages: [...item.messages, { id: streamMessageId, role: "assistant", content: "", createdAt: new Date().toISOString() }],
+        })));
         const answer = selectedAgent === "general"
-          ? await generateAssistantResponse(token, latest.remoteId, content, messageId, attachmentIds)
+          ? await generateAssistantResponseStream(token, latest.remoteId, content, messageId, attachmentIds, delta => {
+              if (!streamMessageId) return;
+              update(items => items.map(item => item.id !== conversationId ? item : ({
+                ...item, messages: item.messages.map(existing => existing.id === streamMessageId
+                  ? { ...existing, content: existing.content + delta } : existing),
+              })));
+              requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
+            })
           : await dispatchAgent(token, selectedAgent, content, latest.remoteId, jpAlphaMode, attachmentIds);
         const remoteMessageId = "message_id" in answer ? answer.message_id : answer.id;
         const answerTime = answer.created_at || new Date().toISOString();
@@ -263,11 +274,17 @@ export default function App() {
           ...item,
           updatedAt: answerTime,
           messages: remoteMessageId && item.messages.some(existing => existing.remoteId === remoteMessageId) ? item.messages
-            : [...item.messages, {
-              id: "assistant-" + (remoteMessageId || answer.id),
-              ...(remoteMessageId ? { remoteId: remoteMessageId } : {}),
-              role: "assistant", content: answer.content, createdAt: answerTime,
-            }],
+            : streamMessageId && item.messages.some(existing => existing.id === streamMessageId)
+              ? item.messages.map(existing => existing.id === streamMessageId ? {
+                  ...existing, id: "assistant-" + (remoteMessageId || answer.id),
+                  ...(remoteMessageId ? { remoteId: remoteMessageId } : {}),
+                  content: answer.content, createdAt: answerTime,
+                } : existing)
+              : [...item.messages, {
+                  id: "assistant-" + (remoteMessageId || answer.id),
+                  ...(remoteMessageId ? { remoteId: remoteMessageId } : {}),
+                  role: "assistant", content: answer.content, createdAt: answerTime,
+                }],
         })));
         requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
       } catch (error) {
