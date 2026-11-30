@@ -143,7 +143,7 @@ async function complete(env:Env,candidates:Candidate[],messages:{role:string;con
        if(Array.isArray(event.choices?.[0]?.delta?.tool_calls))streamCalls=event.choices[0].delta.tool_calls;
        if(event.usage)streamUsage=event.usage;
       };
-      try{while(true){const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});const lines=buffer.split("\\n");buffer=lines.pop()||"";for(const line of lines)consume(line);}if(buffer)consume(buffer);}finally{reader.releaseLock();}
+      try{while(true){const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});const lines=buffer.split("\n");buffer=lines.pop()||"";for(const line of lines)consume(line);}if(buffer)consume(buffer);}finally{reader.releaseLock();}
       data={response:streamText,tool_calls:streamCalls,usage:streamUsage};
      }
      const choice=data?.choices?.[0],message=choice?.message??{},calls=Array.isArray(message.tool_calls)?message.tool_calls:Array.isArray(data?.tool_calls)?data.tool_calls:[];
@@ -151,7 +151,7 @@ async function complete(env:Env,candidates:Candidate[],messages:{role:string;con
      usage.prompt_tokens+=input;usage.completion_tokens+=output;usage.total_tokens+=input+output;
      if(calls.length&&options.tools&&options.userId){
       working.push({role:"assistant",content:message.content??"",tool_calls:calls.slice(0,8)});
-      const toolResults=await Promise.all(calls.slice(0,4).map(async(call:any,index:number)=>{
+      const toolResults=await Promise.all(calls.slice(0,8).map(async(call:any,index:number)=>{
        const fn=call?.function??call,name=String(fn?.name||"");
        let args=fn?.arguments??call?.arguments??{};
        if(typeof args==="string"){try{args=JSON.parse(args)}catch{args={}}}
