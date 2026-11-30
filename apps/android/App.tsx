@@ -292,9 +292,9 @@ export default function App() {
         const detail = status === 503
           ? "AI service is not configured yet. Your message remains saved."
           : status === 429
-            ? "The AI request limit has been reached. Please try again later."
+            ? "The AI service or provider rejected this request. Check the provider response and retry."
             : status === 504
-              ? "The AI service timed out. Your message remains saved."
+              ? "The AI provider or Cloudflare runtime did not finish in time. Your message remains saved; retry or use another provider."
               : "Jopearl AI could not generate a response. Your message remains saved; please retry later.";
         Alert.alert("AI response unavailable", detail);
       } finally {
