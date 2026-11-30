@@ -159,13 +159,13 @@ async function complete(env:Env,candidates:Candidate[],messages:{role:string;con
   }
   const isOpenAI=c.provider==="openai",isAnthropic=c.provider==="anthropic";
   const supportsChatTools=!isOpenAI&&!isAnthropic&&options.tools===true&&!!options.userId;
-  const endpoint=c.base_url.replace(/\\/$/,"")+(isOpenAI?"/responses":isAnthropic?"/messages":"/chat/completions");
+  const endpoint=c.base_url.replace(/\/$/,"")+(isOpenAI?"/responses":isAnthropic?"/messages":"/chat/completions");
   const headers:Record<string,string>=isAnthropic?{"x-api-key":c.key,"anthropic-version":"2023-06-01","content-type":"application/json"}:{"authorization":"Bearer "+c.key,"content-type":"application/json"};
   const working:any[]=messages.map(m=>({...m}));
   for(let turn=0;turn<(supportsChatTools?8:1);turn++){
    let payload:any;
    if(isOpenAI){payload={model:c.model,input:working.map(m=>({role:m.role,content:Array.isArray(m.content)?m.content.map((part:any)=>part.type==="text"?{type:"input_text",text:part.text}:part.type==="image_url"?{type:"input_image",image_url:part.image_url.url,detail:"auto"}:part):m.content})),max_output_tokens:outputLimit,store:false};if(c.model.startsWith("gpt-6"))payload.reasoning={effort:options.reasoning??(c.model.includes("astra")?"high":"medium")};if(options.research&&c.model.startsWith("gpt-6"))payload.tools=[{type:"web_search"}];}
-   else if(isAnthropic){payload={model:c.model,system:working.filter(m=>m.role==="system").map(m=>m.content).join("\\n\\n"),messages:working.filter(m=>m.role!=="system").map(m=>({role:m.role,content:Array.isArray(m.content)?m.content.map((part:any)=>part.type==="image_url"?{type:"image",source:{type:"base64",media_type:part.image_url.url.split(";")[0].replace("data:",""),data:part.image_url.url.split(",")[1]}}:part):m.content})),max_tokens:outputLimit};}
+   else if(isAnthropic){payload={model:c.model,system:working.filter(m=>m.role==="system").map(m=>m.content).join("\n\n"),messages:working.filter(m=>m.role!=="system").map(m=>({role:m.role,content:Array.isArray(m.content)?m.content.map((part:any)=>part.type==="image_url"?{type:"image",source:{type:"base64",media_type:part.image_url.url.split(";")[0].replace("data:",""),data:part.image_url.url.split(",")[1]}}:part):m.content})),max_tokens:outputLimit};}
    else {payload={model:c.model,messages:working,max_tokens:outputLimit,stream:!!options.onToken};if(supportsChatTools){payload.tools=RUNTIME_TOOLS;payload.tool_choice="auto";}}
    try{
     const response=await fetch(endpoint,{method:"POST",headers,body:JSON.stringify(payload),signal:AbortSignal.timeout(90000)});
