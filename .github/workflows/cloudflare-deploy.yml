@@ -1,5 +1,10 @@
 name: Deploy Jopearl AI Cloudflare Worker
 on:
+  push:
+    branches: [main]
+    paths:
+      - "workers/**"
+      - ".github/workflows/cloudflare-deploy.yml"
   workflow_dispatch:
 permissions:
   contents: read
