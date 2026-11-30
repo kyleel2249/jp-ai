@@ -235,7 +235,7 @@ export async function handleAiApi(request:Request,env:Env,user:User,headers:Head
   }
   if(path==="/generate"&&method==="POST"){
     if(env.AI_ENABLED!=="true")return json({detail:{code:"AI_PROVIDER_UNAVAILABLE",message:"AI inference is disabled. Configure the encryption secret and enable AI after verification."}},503,headers);
-    if(!await allowAiRequest(env,user.sub)){const h=new Headers(headers);h.set("retry-after","60");return json({detail:{code:"AI_RATE_LIMITED",message:"AI request limit reached; retry after one minute."}},429,h);}
+    if(!await allowAiRequest(env,user.sub,Math.min(60,Math.max(1,Number(env.AI_REQUESTS_PER_MINUTE)||20)))){const h=new Headers(headers);h.set("retry-after","60");return json({detail:{code:"AI_RATE_LIMITED",message:"AI request limit reached; retry after one minute."}},429,h);}
     const p=await parseBody(request);if(!p)return json({detail:"Invalid JSON"},400,headers);
     const conversationId=safeText(p.conversation_id,36),message=safeText(p.message,30000);
     if(!/^[0-9a-f-]{36}$/i.test(conversationId)||!message)return json({detail:"conversation_id and message are required"},422,headers);
