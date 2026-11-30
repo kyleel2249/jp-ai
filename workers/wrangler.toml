@@ -11,11 +11,11 @@ PAPER_TRADING_ENABLED = "false"
 ORDERBOOK_ENABLED = "true"
 AI_ENABLED = "true"
 AI_VISION_ENABLED = "false"
-AI_AUDIO_TRANSCRIPTION_ENABLED = "false"
+AI_AUDIO_TRANSCRIPTION_ENABLED = "true"
 AI_DEFAULT_PROVIDER = "cloudflare"
 AI_DEFAULT_MODEL = "@cf/zai-org/glm-4.7-flash"
 AI_MAX_OUTPUT_TOKENS = "2048"
-MEDIA_VIDEO_ENABLED = "false"
+MEDIA_VIDEO_ENABLED = "true"
 
 [ai]
 binding = "AI"
@@ -27,7 +27,7 @@ bucket_name = "jopearl-ai-media"
 [[d1_databases]]
 binding = "DB"
 database_name = "jopearl-ai"
-database_id = "REPLACE_WITH_CLOUDFLARE_D1_DATABASE_ID"
+database_id = "9adda50a-e5a5-4859-b731-dc0e86c2e1de"
 migrations_dir = "migrations"
 
 [[kv_namespaces]]
