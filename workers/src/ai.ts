@@ -158,14 +158,40 @@ async function complete(env:Env,candidates:Candidate[],messages:{role:string;con
    continue;
   }
   const isOpenAI=c.provider==="openai",isAnthropic=c.provider==="anthropic";
-  const endpoint=c.base_url.replace(/\/$/,"")+(isOpenAI?"/responses":isAnthropic?"/messages":"/chat/completions");
+  const supportsChatTools=!isOpenAI&&!isAnthropic&&options.tools===true&&!!options.userId;
+  const endpoint=c.base_url.replace(/\\/$/,"")+(isOpenAI?"/responses":isAnthropic?"/messages":"/chat/completions");
   const headers:Record<string,string>=isAnthropic?{"x-api-key":c.key,"anthropic-version":"2023-06-01","content-type":"application/json"}:{"authorization":"Bearer "+c.key,"content-type":"application/json"};
-  let payload:any;
-  if(isOpenAI){payload={model:c.model,input:messages.map(m=>({role:m.role,content:Array.isArray(m.content)?m.content.map((part:any)=>part.type==="text"?{type:"input_text",text:part.text}:part.type==="image_url"?{type:"input_image",image_url:part.image_url.url,detail:"auto"}:part):m.content})),max_output_tokens:outputLimit,store:false};if(c.model.startsWith("gpt-6"))payload.reasoning={effort:options.reasoning??(c.model.includes("astra")?"high":"medium")};if(options.research&&c.model.startsWith("gpt-6"))payload.tools=[{type:"web_search"}];}
-  else if(isAnthropic){payload={model:c.model,system:messages.filter(m=>m.role==="system").map(m=>m.content).join("\n\n"),messages:messages.filter(m=>m.role!=="system").map(m=>({role:m.role,content:Array.isArray(m.content)?m.content.map((part:any)=>part.type==="image_url"?{type:"image",source:{type:"base64",media_type:part.image_url.url.split(";")[0].replace("data:",""),data:part.image_url.url.split(",")[1]}}:part):m.content})),max_tokens:outputLimit};}
-  else payload={model:c.model,messages,max_tokens:outputLimit,stream:false};
-  try{const response=await fetch(endpoint,{method:"POST",headers,body:JSON.stringify(payload),signal:AbortSignal.timeout(90000)});if(!response.ok){last=response.status;if([401,403,408,429].includes(last)||last>=500)continue;break;}const data=await response.json() as any,content=outputText(data);if(!content){last=502;continue;}if(c.id)await env.DB.prepare("UPDATE provider_credentials SET last_used_at=? WHERE id=?").bind(now(),c.id).run();const annotations=(data.output??[]).flatMap((item:any)=>(item.content??[]).flatMap((part:any)=>part.annotations??[]));return {content,provider:c.provider,model:c.model,usage:normalizeUsage(data.usage),citations:annotations};}
-  catch(error){last=error instanceof Error&&error.name==="TimeoutError"?504:502;}
+  const working:any[]=messages.map(m=>({...m}));
+  for(let turn=0;turn<(supportsChatTools?8:1);turn++){
+   let payload:any;
+   if(isOpenAI){payload={model:c.model,input:working.map(m=>({role:m.role,content:Array.isArray(m.content)?m.content.map((part:any)=>part.type==="text"?{type:"input_text",text:part.text}:part.type==="image_url"?{type:"input_image",image_url:part.image_url.url,detail:"auto"}:part):m.content})),max_output_tokens:outputLimit,store:false};if(c.model.startsWith("gpt-6"))payload.reasoning={effort:options.reasoning??(c.model.includes("astra")?"high":"medium")};if(options.research&&c.model.startsWith("gpt-6"))payload.tools=[{type:"web_search"}];}
+   else if(isAnthropic){payload={model:c.model,system:working.filter(m=>m.role==="system").map(m=>m.content).join("\\n\\n"),messages:working.filter(m=>m.role!=="system").map(m=>({role:m.role,content:Array.isArray(m.content)?m.content.map((part:any)=>part.type==="image_url"?{type:"image",source:{type:"base64",media_type:part.image_url.url.split(";")[0].replace("data:",""),data:part.image_url.url.split(",")[1]}}:part):m.content})),max_tokens:outputLimit};}
+   else {payload={model:c.model,messages:working,max_tokens:outputLimit,stream:false};if(supportsChatTools){payload.tools=RUNTIME_TOOLS;payload.tool_choice="auto";}}
+   try{
+    const response=await fetch(endpoint,{method:"POST",headers,body:JSON.stringify(payload),signal:AbortSignal.timeout(90000)});
+    if(!response.ok){last=response.status;if([401,403,408,429].includes(last)||last>=500)continue;break;}
+    const data=await response.json() as any;
+    const assistant=data?.choices?.[0]?.message??{};
+    const calls=Array.isArray(assistant.tool_calls)?assistant.tool_calls.slice(0,8):[];
+    if(calls.length&&supportsChatTools){
+     working.push({role:"assistant",content:assistant.content??null,tool_calls:calls});
+     const results=await Promise.all(calls.map(async(call:any,index:number)=>{
+      const fn=call?.function??{},name=String(fn.name||"");
+      let args=fn.arguments??{};if(typeof args==="string"){try{args=JSON.parse(args)}catch{args={}}}
+      const callId=String(call.id||"external_call_"+turn+"_"+index);
+      try{const result=await executeRuntimeTool(env,options.userId!,name,args);return {role:"tool",tool_call_id:callId,name,content:JSON.stringify(result).slice(0,12000)};}
+      catch(error){return {role:"tool",tool_call_id:callId,name,content:JSON.stringify({error:error instanceof Error?error.message:"Tool failed"})};}
+     }));
+     working.push(...results);
+     continue;
+    }
+    const content=outputText(data);
+    if(!content){last=502;continue;}
+    if(c.id)await env.DB.prepare("UPDATE provider_credentials SET last_used_at=? WHERE id=?").bind(now(),c.id).run();
+    const annotations=(data.output??[]).flatMap((item:any)=>(item.content??[]).flatMap((part:any)=>part.annotations??[]));
+    return {content,provider:c.provider,model:c.model,usage:normalizeUsage(data.usage),citations:annotations};
+   }catch(error){last=error instanceof Error&&error.name==="TimeoutError"?504:502;}
+  }
  }
  throw Object.assign(new Error(last===429?"AI_PROVIDER_RATE_LIMITED":last===504?"AI_PROVIDER_TIMEOUT":"AI_PROVIDER_ERROR"),{status:last===429?429:last===504?504:502});
 }
