@@ -65,7 +65,7 @@ async function firebaseClaims(token: string, project: string): Promise<Claims> {
 async function authenticate(request:Request,env:Env):Promise<Claims|null>{const value=request.headers.get("Authorization")??"",match=/^Bearer ([A-Za-z0-9._~-]+)$/.exec(value);if(!match)return null;try{return await firebaseClaims(match[1],env.FIREBASE_PROJECT_ID)}catch(e){if(e instanceof Error&&e.message==="identity_unavailable")throw e;throw new Error("invalid_token")}}
 async function limited(env:Env,key:string):Promise<boolean>{const now=Math.floor(Date.now()/1000),bucket=Math.floor(now/WINDOW_SECONDS)*WINDOW_SECONDS;const result=await env.DB.prepare("INSERT INTO rate_limits (rate_key, window_start, hits) VALUES (?, ?, 1) ON CONFLICT(rate_key) DO UPDATE SET hits=CASE WHEN window_start=? THEN hits+1 ELSE 1 END, window_start=? RETURNING hits").bind(key,bucket,bucket,bucket).first<{hits:number}>();return(result?.hits??MAX_REQUESTS+1)>MAX_REQUESTS}
 async function bodyJson(request:Request):Promise<any>{const length=Number(request.headers.get("content-length")??0);if(!Number.isFinite(length)||length>MAX_BODY)throw new Error("body_too_large");const text=await request.text();if(new TextEncoder().encode(text).length>MAX_BODY)throw new Error("body_too_large");return JSON.parse(text)}
-export default { async fetch(request:Request,env:Env):Promise<Response>{
+export default { async fetch(request:Request,env:Env,ctx:ExecutionContext):Promise<Response>{
  const headers=cors(request,env);if(request.method==="OPTIONS")return new Response(null,{status:204,headers});
  const url=new URL(request.url);
  if(url.pathname==="/health"&&request.method==="GET")return json({status:"ok",service:"jopearl-ai-worker",mode:"on-demand-paper",orderbook:"available"},200,headers);
@@ -82,7 +82,7 @@ export default { async fetch(request:Request,env:Env):Promise<Response>{
   if(url.pathname==="/api/v1/orchestration"||url.pathname.startsWith("/api/v1/orchestration/"))return await handleOrchestrationApi(request,env,claims,headers);
   if(url.pathname==="/api/v1/runtime"||url.pathname.startsWith("/api/v1/runtime/")){await env.DB.prepare("INSERT INTO user_profiles(id,email,created_at) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET email=excluded.email").bind(claims.sub,claims.email??null,new Date().toISOString()).run();return await handleRuntimeApi(request,env,claims,headers)}
   if(url.pathname==="/api/v1/media"||url.pathname.startsWith("/api/v1/media/"))return await handleMediaApi(request,env,claims,headers);
-  if(url.pathname==="/api/v1/ai"||url.pathname.startsWith("/api/v1/ai/"))return await handleAiApi(request,env,claims,headers);
+  if(url.pathname==="/api/v1/ai"||url.pathname.startsWith("/api/v1/ai/"))return await handleAiApi(request,env,claims,headers,ctx);
   if(url.pathname==="/api/v1/memory"||url.pathname.startsWith("/api/v1/memory/"))return await handleMemoryApi(request,env,claims,headers);
   if(url.pathname==="/api/v1/jp-alpha"||url.pathname.startsWith("/api/v1/jp-alpha/"))return await handleJpAlphaApi(request,env,claims,headers);
   if(["/api/v1/agents/dispatch","/api/v1/agents/orchestrate","/api/v1/agents/team-dispatch"].includes(url.pathname))return await handleJpAlphaApi(request,env,claims,headers);
