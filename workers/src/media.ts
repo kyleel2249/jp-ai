@@ -1,7 +1,7 @@
 type User={sub:string;email?:string};
 type AIService={run(model:string,input:Record<string,unknown>):Promise<any>};
 type Bucket={put(key:string,value:ArrayBuffer|Uint8Array,options?:any):Promise<any>;get(key:string):Promise<any>};
-type Env={DB:D1Database;AI?:AIService;MEDIA_BUCKET?:Bucket;MEDIA_VIDEO_ENABLED?:string;MEDIA_UNMETERED_DEVELOPMENT?:string;AI_AUDIO_TRANSCRIPTION_ENABLED?:string;MEDIA_RENDER_PRIMARY_URL?:string;MEDIA_RENDER_SECONDARY_URL?:string;MEDIA_RENDER_TOKEN?:string;REPLICATE_API_TOKEN?:string;REPLICATE_VIDEO_MODEL_VERSION?:string};
+type Env={DB:D1Database;AI?:AIService;MEDIA_BUCKET?:Bucket;MEDIA_VIDEO_ENABLED?:string;AI_AUDIO_TRANSCRIPTION_ENABLED?:string;MEDIA_RENDER_PRIMARY_URL?:string;MEDIA_RENDER_SECONDARY_URL?:string;MEDIA_RENDER_TOKEN?:string;REPLICATE_API_TOKEN?:string;REPLICATE_VIDEO_MODEL_VERSION?:string};
 const json=(data:unknown,status:number,h:Headers)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store",...Object.fromEntries(h)}});
 const stamp=()=>new Date().toISOString(),day=()=>stamp().slice(0,10),uid=()=>crypto.randomUUID();
 const text=(v:unknown,n:number)=>typeof v==="string"?v.trim().slice(0,n):"";
