@@ -26,6 +26,7 @@ export interface Env {
   AI_DEFAULT_PROVIDER?: string;
   AI_DEFAULT_MODEL?: string;
   AI_MAX_OUTPUT_TOKENS?: string;
+  AI_REQUESTS_PER_MINUTE?: string;
   MEDIA_VIDEO_ENABLED?: string;
   AI_VISION_ENABLED?: string;
   AI_AUDIO_TRANSCRIPTION_ENABLED?: string;
