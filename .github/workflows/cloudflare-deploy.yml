@@ -34,7 +34,7 @@ jobs:
         working-directory: workers
         run: |
           python - <<'PY'
-          import json, os, urllib.request
+          import json, os, re, urllib.request
           account = os.environ["CLOUDFLARE_ACCOUNT_ID"]
           token = os.environ["CLOUDFLARE_API_TOKEN"]
           url = f"https://api.cloudflare.com/client/v4/accounts/{account}/d1/database"
@@ -50,7 +50,7 @@ jobs:
           path = Path("wrangler.toml")
           content = path.read_text()
           placeholder = "REPLACE_WITH_CLOUDFLARE_D1_DATABASE_ID"
-          configured = re.search(r'database_id\\s*=\\s*"([^"]+)"', content)
+          configured = re.search(r'database_id\s*=\s*"([^"]+)"', content)
           if placeholder in content:
               content = content.replace(placeholder, matches[0]["uuid"])
           elif configured and configured.group(1) == matches[0]["uuid"]:
