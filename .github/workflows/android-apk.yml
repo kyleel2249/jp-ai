@@ -70,7 +70,7 @@ jobs:
         run: npm test
       - name: Configure optional backend endpoint
         env:
-          API_BASE_URL: ${{ vars.EXPO_PUBLIC_API_BASE_URL }}
+          API_BASE_URL: ${{ vars.EXPO_PUBLIC_API_BASE_URL || 'https://jopearl-ai-api.kyleel249.workers.dev' }}
           AI_API_ENABLED: "true"
         run: |
           if [ -n "$API_BASE_URL" ]; then
