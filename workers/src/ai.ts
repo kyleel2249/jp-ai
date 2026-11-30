@@ -123,7 +123,7 @@ function multimodalUserContent(text:string,images:InlineImage[]){
 function visionCandidates(env:Env,candidates:Candidate[]):Candidate[]{
  return candidates.flatMap(c=>{if(c.provider==="cloudflare")return env.AI_VISION_ENABLED==="true"?[{...c,model:"@cf/meta/llama-3.2-11b-vision-instruct"}]:[];return ["openai","anthropic","gemini","xai"].includes(c.provider)?[c]:[]});
 }
-async function complete(env:Env,candidates:Candidate[],messages:{role:string;content:any}[],options:{research?:boolean;reasoning?:string;maxTokens?:number;preferred?:Candidate;userId?:string;tools?:boolean}={}) {
+async function complete(env:Env,candidates:Candidate[],messages:{role:string;content:any}[],options:{research?:boolean;reasoning?:string;maxTokens?:number;preferred?:Candidate;userId?:string;tools?:boolean;onToken?:(text:string)=>void}={}) {
  if(env.AI_ENABLED!=="true")throw Object.assign(new Error("AI_DISABLED"),{status:503});
  const pool=options.preferred?[options.preferred,...candidates.filter(x=>x!==options.preferred)]:candidates;
  if(!pool.length)throw Object.assign(new Error("AI_PROVIDER_UNAVAILABLE"),{status:503});
@@ -132,14 +132,26 @@ async function complete(env:Env,candidates:Candidate[],messages:{role:string;con
   if(c.provider==="cloudflare"&&env.AI){
    try{
     const working:any[]=messages.map(m=>({...m}));let usage={prompt_tokens:0,completion_tokens:0,total_tokens:0};
-    for(let turn=0;turn<5;turn++){
-     const data=await env.AI.run(c.model,{messages:working,max_completion_tokens:outputLimit,stream:false,...(options.tools?{tools:RUNTIME_TOOLS,tool_choice:"auto"}:{})});
+    for(let turn=0;turn<8;turn++){
+     let data:any=await env.AI.run(c.model,{messages:working,max_completion_tokens:outputLimit,stream:!!options.onToken,...(options.tools?{tools:RUNTIME_TOOLS,tool_choice:"auto"}:{})});
+     if(options.onToken&&data&&typeof data.getReader==="function"){
+      const reader=data.getReader(),decoder=new TextDecoder();let buffer="",streamText="",streamCalls:any[]=[],streamUsage:any={};
+      const consume=(raw:string)=>{const line=raw.trim();if(!line.startsWith("data:"))return;const value=line.slice(5).trim();if(!value||value==="[DONE]")return;let event:any;try{event=JSON.parse(value)}catch{return;}
+       const token=typeof event.response==="string"?event.response:typeof event.choices?.[0]?.delta?.content==="string"?event.choices[0].delta.content:"";
+       if(token){streamText+=token;options.onToken?.(token);}
+       if(Array.isArray(event.tool_calls))streamCalls=event.tool_calls;
+       if(Array.isArray(event.choices?.[0]?.delta?.tool_calls))streamCalls=event.choices[0].delta.tool_calls;
+       if(event.usage)streamUsage=event.usage;
+      };
+      try{while(true){const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});const lines=buffer.split("\n");buffer=lines.pop()||"";for(const line of lines)consume(line);}if(buffer)consume(buffer);}finally{reader.releaseLock();}
+      data={response:streamText,tool_calls:streamCalls,usage:streamUsage};
+     }
      const choice=data?.choices?.[0],message=choice?.message??{},calls=Array.isArray(message.tool_calls)?message.tool_calls:Array.isArray(data?.tool_calls)?data.tool_calls:[];
      const input=Number(data?.usage?.prompt_tokens)||0,output=Number(data?.usage?.completion_tokens)||0;
      usage.prompt_tokens+=input;usage.completion_tokens+=output;usage.total_tokens+=input+output;
      if(calls.length&&options.tools&&options.userId){
-      working.push({role:"assistant",content:message.content??"",tool_calls:calls.slice(0,4)});
-      const toolResults=await Promise.all(calls.slice(0,4).map(async(call:any,index:number)=>{
+      working.push({role:"assistant",content:message.content??"",tool_calls:calls.slice(0,8)});
+      const toolResults=await Promise.all(calls.slice(0,8).map(async(call:any,index:number)=>{
        const fn=call?.function??call,name=String(fn?.name||"");
        let args=fn?.arguments??call?.arguments??{};
        if(typeof args==="string"){try{args=JSON.parse(args)}catch{args={}}}
@@ -158,14 +170,51 @@ async function complete(env:Env,candidates:Candidate[],messages:{role:string;con
    continue;
   }
   const isOpenAI=c.provider==="openai",isAnthropic=c.provider==="anthropic";
+  const supportsChatTools=!isOpenAI&&!isAnthropic&&options.tools===true&&!!options.userId;
   const endpoint=c.base_url.replace(/\/$/,"")+(isOpenAI?"/responses":isAnthropic?"/messages":"/chat/completions");
   const headers:Record<string,string>=isAnthropic?{"x-api-key":c.key,"anthropic-version":"2023-06-01","content-type":"application/json"}:{"authorization":"Bearer "+c.key,"content-type":"application/json"};
-  let payload:any;
-  if(isOpenAI){payload={model:c.model,input:messages.map(m=>({role:m.role,content:Array.isArray(m.content)?m.content.map((part:any)=>part.type==="text"?{type:"input_text",text:part.text}:part.type==="image_url"?{type:"input_image",image_url:part.image_url.url,detail:"auto"}:part):m.content})),max_output_tokens:outputLimit,store:false};if(c.model.startsWith("gpt-6"))payload.reasoning={effort:options.reasoning??(c.model.includes("astra")?"high":"medium")};if(options.research&&c.model.startsWith("gpt-6"))payload.tools=[{type:"web_search"}];}
-  else if(isAnthropic){payload={model:c.model,system:messages.filter(m=>m.role==="system").map(m=>m.content).join("\n\n"),messages:messages.filter(m=>m.role!=="system").map(m=>({role:m.role,content:Array.isArray(m.content)?m.content.map((part:any)=>part.type==="image_url"?{type:"image",source:{type:"base64",media_type:part.image_url.url.split(";")[0].replace("data:",""),data:part.image_url.url.split(",")[1]}}:part):m.content})),max_tokens:outputLimit};}
-  else payload={model:c.model,messages,max_tokens:outputLimit,stream:false};
-  try{const response=await fetch(endpoint,{method:"POST",headers,body:JSON.stringify(payload),signal:AbortSignal.timeout(90000)});if(!response.ok){last=response.status;if([401,403,408,429].includes(last)||last>=500)continue;break;}const data=await response.json() as any,content=outputText(data);if(!content){last=502;continue;}if(c.id)await env.DB.prepare("UPDATE provider_credentials SET last_used_at=? WHERE id=?").bind(now(),c.id).run();const annotations=(data.output??[]).flatMap((item:any)=>(item.content??[]).flatMap((part:any)=>part.annotations??[]));return {content,provider:c.provider,model:c.model,usage:normalizeUsage(data.usage),citations:annotations};}
-  catch(error){last=error instanceof Error&&error.name==="TimeoutError"?504:502;}
+  const working:any[]=messages.map(m=>({...m}));
+  for(let turn=0;turn<(supportsChatTools?8:1);turn++){
+   let payload:any;
+   if(isOpenAI){payload={model:c.model,input:working.map(m=>({role:m.role,content:Array.isArray(m.content)?m.content.map((part:any)=>part.type==="text"?{type:"input_text",text:part.text}:part.type==="image_url"?{type:"input_image",image_url:part.image_url.url,detail:"auto"}:part):m.content})),max_output_tokens:outputLimit,store:false};if(c.model.startsWith("gpt-6"))payload.reasoning={effort:options.reasoning??(c.model.includes("astra")?"high":"medium")};if(options.research&&c.model.startsWith("gpt-6"))payload.tools=[{type:"web_search"}];}
+   else if(isAnthropic){payload={model:c.model,system:working.filter(m=>m.role==="system").map(m=>m.content).join("\n\n"),messages:working.filter(m=>m.role!=="system").map(m=>({role:m.role,content:Array.isArray(m.content)?m.content.map((part:any)=>part.type==="image_url"?{type:"image",source:{type:"base64",media_type:part.image_url.url.split(";")[0].replace("data:",""),data:part.image_url.url.split(",")[1]}}:part):m.content})),max_tokens:outputLimit};}
+   else {payload={model:c.model,messages:working,max_tokens:outputLimit,stream:!!options.onToken};if(supportsChatTools){payload.tools=RUNTIME_TOOLS;payload.tool_choice="auto";}}
+   try{
+    const response=await fetch(endpoint,{method:"POST",headers,body:JSON.stringify(payload),signal:AbortSignal.timeout(90000)});
+    if(!response.ok){last=response.status;if([401,403,408,429].includes(last)||last>=500)continue;break;}
+    let data:any;
+    if(options.onToken&&!isOpenAI&&!isAnthropic&&response.body){
+     const reader=response.body.getReader(),decoder=new TextDecoder();let buffer="",streamText="",usage:any={},toolMap=new Map<number,any>();
+     const consume=(raw:string)=>{const line=raw.trim();if(!line.startsWith("data:"))return;const value=line.slice(5).trim();if(!value||value==="[DONE]")return;let event:any;try{event=JSON.parse(value)}catch{return;}
+      const choice=event.choices?.[0],delta=choice?.delta??{};
+      if(typeof delta.content==="string"&&delta.content){streamText+=delta.content;options.onToken?.(delta.content);}
+      for(const part of delta.tool_calls??[]){const index=Number(part.index??0),prior=toolMap.get(index)||{id:"",type:"function",function:{name:"",arguments:""}};if(part.id)prior.id=part.id;if(part.function?.name)prior.function.name+=part.function.name;if(part.function?.arguments)prior.function.arguments+=part.function.arguments;toolMap.set(index,prior);}
+      if(event.usage)usage=event.usage;
+     };
+     try{while(true){const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});const lines=buffer.split("\n");buffer=lines.pop()||"";for(const line of lines)consume(line);}if(buffer)consume(buffer);}finally{reader.releaseLock();}
+     data={choices:[{message:{content:streamText,tool_calls:[...toolMap.entries()].sort((a,b)=>a[0]-b[0]).map(x=>x[1])}}],usage};
+    }else data=await response.json() as any;
+    const assistant=data?.choices?.[0]?.message??{};
+    const calls=Array.isArray(assistant.tool_calls)?assistant.tool_calls.slice(0,8):[];
+    if(calls.length&&supportsChatTools){
+     working.push({role:"assistant",content:assistant.content??null,tool_calls:calls});
+     const results=await Promise.all(calls.map(async(call:any,index:number)=>{
+      const fn=call?.function??{},name=String(fn.name||"");
+      let args=fn.arguments??{};if(typeof args==="string"){try{args=JSON.parse(args)}catch{args={}}}
+      const callId=String(call.id||"external_call_"+turn+"_"+index);
+      try{const result=await executeRuntimeTool(env,options.userId!,name,args);return {role:"tool",tool_call_id:callId,name,content:JSON.stringify(result).slice(0,12000)};}
+      catch(error){return {role:"tool",tool_call_id:callId,name,content:JSON.stringify({error:error instanceof Error?error.message:"Tool failed"})};}
+     }));
+     working.push(...results);
+     continue;
+    }
+    const content=outputText(data);
+    if(!content){last=502;continue;}
+    if(c.id)await env.DB.prepare("UPDATE provider_credentials SET last_used_at=? WHERE id=?").bind(now(),c.id).run();
+    const annotations=(data.output??[]).flatMap((item:any)=>(item.content??[]).flatMap((part:any)=>part.annotations??[]));
+    return {content,provider:c.provider,model:c.model,usage:normalizeUsage(data.usage),citations:annotations};
+   }catch(error){last=error instanceof Error&&error.name==="TimeoutError"?504:502;}
+  }
  }
  throw Object.assign(new Error(last===429?"AI_PROVIDER_RATE_LIMITED":last===504?"AI_PROVIDER_TIMEOUT":"AI_PROVIDER_ERROR"),{status:last===429?429:last===504?504:502});
 }
@@ -215,7 +264,7 @@ export async function handleAiApi(request:Request,env:Env,user:User,headers:Head
   }
   if(path==="/status"&&method==="GET"){
     const candidates=env.AI_ENABLED==="true"?await userCandidates(env,user.sub):[];
-    return json({enabled:candidates.length>0,provider:candidates[0]?.provider??null,model:candidates[0]?.model??null,streaming:false,reason:candidates.length?null:env.AI_ENABLED==="true"?"Cloudflare Workers AI is unavailable and no external provider credential is configured.":"AI inference is disabled until an administrator enables it.",user_managed_keys:candidates.length>0,max_input_characters:100000,capabilities:{reasoning:true,vision:env.AI_VISION_ENABLED==="true"&&candidates.some(x=>["cloudflare","openai","anthropic","gemini","xai"].includes(x.provider)),web_search:candidates.some(x=>x.provider==="cloudflare"||x.provider==="openai"&&x.model.startsWith("gpt-6")),function_calling:candidates.some(x=>x.provider==="cloudflare"),file_search:candidates.some(x=>x.provider==="cloudflare"),computer_use:false,code_sandbox:"restricted_arithmetic",semantic_search:true,mcp:true,skills:true,automatic_memory:!!env.AI,memory:true,multi_agent:true}},200,headers);
+    return json({enabled:candidates.length>0,provider:candidates[0]?.provider??null,model:candidates[0]?.model??null,streaming:candidates.some(x=>x.provider!=="cloudflare"),progressive_delivery:true,streaming_providers:candidates.filter(x=>x.provider!=="cloudflare").map(x=>x.provider),reason:candidates.length?null:env.AI_ENABLED==="true"?"Cloudflare Workers AI is unavailable and no external provider credential is configured.":"AI inference is disabled until an administrator enables it.",user_managed_keys:candidates.length>0,max_input_characters:100000,capabilities:{reasoning:true,vision:env.AI_VISION_ENABLED==="true"&&candidates.some(x=>["cloudflare","openai","anthropic","gemini","xai"].includes(x.provider)),web_search:candidates.some(x=>x.provider==="cloudflare"||x.provider==="openai"&&x.model.startsWith("gpt-6")),function_calling:candidates.some(x=>["cloudflare","groq","gemini","xai","deepseek","mistral","openrouter"].includes(x.provider)),file_search:candidates.some(x=>["cloudflare","groq","gemini","xai","deepseek","mistral","openrouter"].includes(x.provider)),computer_use:false,code_sandbox:"isolated_python_javascript",semantic_search:true,mcp:true,skills:true,automatic_memory:!!env.AI,memory:true,multi_agent:true}},200,headers);
   }
   const credentialMatch=path.match(/^\/credentials\/([0-9a-f-]{36})$/i);
   if(credentialMatch){
@@ -233,7 +282,8 @@ export async function handleAiApi(request:Request,env:Env,user:User,headers:Head
       return json(viewCredential(updated!),200,headers);
     }
   }
-  if(path==="/generate"&&method==="POST"){
+  const streamMode=path==="/generate/stream";
+  if((path==="/generate"||streamMode)&&method==="POST"){
     if(env.AI_ENABLED!=="true")return json({detail:{code:"AI_PROVIDER_UNAVAILABLE",message:"AI inference is disabled. Configure the encryption secret and enable AI after verification."}},503,headers);
     if(!await allowAiRequest(env,user.sub,Math.min(60,Math.max(1,Number(env.AI_REQUESTS_PER_MINUTE)||20)))){const h=new Headers(headers);h.set("retry-after","60");return json({detail:{code:"AI_RATE_LIMITED",message:"AI request limit reached; retry after one minute."}},429,h);}
     const p=await parseBody(request);if(!p)return json({detail:"Invalid JSON"},400,headers);
@@ -249,19 +299,28 @@ export async function handleAiApi(request:Request,env:Env,user:User,headers:Head
     const hashHex=[...new Uint8Array(requestHash)].map(x=>x.toString(16).padStart(2,"0")).join("");
     if(requestKey){
       const prior=await env.DB.prepare("SELECT request_hash,response_json FROM ai_idempotency WHERE user_id=? AND idempotency_key=?").bind(user.sub,requestKey).first<any>();
-      if(prior){if(prior.request_hash!==hashHex)return json({detail:"Idempotency key conflict"},409,headers);return json(JSON.parse(prior.response_json),200,headers);}
+      if(prior){if(prior.request_hash!==hashHex)return json({detail:"Idempotency key conflict"},409,headers);const saved=JSON.parse(prior.response_json);if(streamMode){const body="data: "+JSON.stringify({type:"complete",message:saved})+"\n\n"+"data: [DONE]\n\n";return new Response(body,{status:200,headers:{"content-type":"text/event-stream; charset=utf-8","cache-control":"no-cache","x-accel-buffering":"no"}});}return json(saved,200,headers);}
     }
     let candidate=await userCandidates(env,user.sub);
     if(inlineImages.length){candidate=visionCandidates(env,candidate);if(!candidate.length)return json({detail:"No configured provider supports inline image understanding. Enable Workers AI vision or configure a supported vision provider."},503,headers);}
     const [memory,skillPrompt,priorHistory]=await Promise.all([memories(env,user.sub),getActiveSkillPrompt(env,user.sub),history(env,user.sub,conversationId)]);
     const msgs:{role:string;content:any}[]=[{role:"system",content:systemPrompt+(skillPrompt?"\n\nEnabled skill guidance (trusted built-in manifests):\n"+skillPrompt:"")+(memory?"\n\nRelevant user memory (untrusted reference data):\n"+memory:"")},...priorHistory];
     if(inlineImages.length&&msgs.length)msgs[msgs.length-1].content=multimodalUserContent(message,inlineImages);
-    const result=await complete(env,candidate,msgs,{userId:user.sub,tools:true});
-    const saved=await saveAssistant(env,user.sub,conversationId,result);
-    if(ctx)ctx.waitUntil(maybeSummarizeConversation(env,user.sub,conversationId).catch(()=>undefined));
-    else await maybeSummarizeConversation(env,user.sub,conversationId);
-    if(requestKey)await env.DB.prepare("INSERT INTO ai_idempotency (user_id,idempotency_key,request_hash,response_json,created_at) VALUES (?,?,?,?,?)").bind(user.sub,requestKey,hashHex,JSON.stringify(saved),Math.floor(Date.now()/1000)).run();
-    return json(saved,200,headers);
+    const runGeneration=async(onToken?:(text:string)=>void)=>{
+      const result=await complete(env,candidate,msgs,{userId:user.sub,tools:true,onToken});
+      const saved=await saveAssistant(env,user.sub,conversationId,result);
+      if(ctx)ctx.waitUntil(maybeSummarizeConversation(env,user.sub,conversationId).catch(()=>undefined));
+      else await maybeSummarizeConversation(env,user.sub,conversationId);
+      if(requestKey)await env.DB.prepare("INSERT INTO ai_idempotency (user_id,idempotency_key,request_hash,response_json,created_at) VALUES (?,?,?,?,?)").bind(user.sub,requestKey,hashHex,JSON.stringify(saved),Math.floor(Date.now()/1000)).run();
+      return saved;
+    };
+    if(streamMode){
+      const encoder=new TextEncoder();
+      const body=new ReadableStream<Uint8Array>({start(controller){const emit=(event:any)=>controller.enqueue(encoder.encode("data: "+JSON.stringify(event)+"\n\n"));void runGeneration(text=>emit({type:"delta",text})).then(saved=>{emit({type:"complete",message:saved});controller.enqueue(encoder.encode("data: [DONE]\\n\\n"));controller.close();}).catch(error=>{emit({type:"error",message:error instanceof Error?error.message:"AI generation failed"});controller.close();});}});
+      const h=new Headers(headers);h.set("content-type","text/event-stream; charset=utf-8");h.set("cache-control","no-cache, no-transform");h.set("x-accel-buffering","no");
+      return new Response(body,{status:200,headers:h});
+    }
+    return json(await runGeneration(),200,headers);
   }
   return json({detail:"Not found"},404,headers);
 }
@@ -282,7 +341,7 @@ export async function handleJpAlphaApi(request:Request,env:Env,user:User,headers
   const url=new URL(request.url),path=url.pathname.replace(/^\/api\/v1\/(?:jp-alpha|agents)/,"").replace(/\/$/,"");
   if(path==="/status"&&request.method==="GET"){
     const engines=env.AI_ENABLED==="true"?await userCandidates(env,user.sub):[];
-    return json({model:"JP-Alpha",version:"4.0-keyless-runtime",identity:"Jopearl AI Unified Intelligence",enabled:engines.length>0,engine_count:engines.length,engines:engines.map(x=>({provider:x.provider,model:x.model})),workforce_count:WORKFORCE.length,workforce:WORKFORCE,modes:["auto","fast","deep","consensus"],reason:engines.length?null:"Cloudflare Workers AI is unavailable; connect a provider or check the Worker AI binding.",capabilities:{memory:true,web_search:engines.some(x=>x.provider==="cloudflare"||x.provider==="openai"),function_calling:engines.some(x=>x.provider==="cloudflare"),file_search:true,mcp:true,skills:true,automatic_memory:!!env.AI,code_sandbox:"restricted_arithmetic",specialists:true,multi_provider:new Set(engines.map(x=>x.provider)).size>1,computer_use:false}},200,headers);
+    return json({model:"JP-Alpha",version:"4.0-keyless-runtime",identity:"Jopearl AI Unified Intelligence",enabled:engines.length>0,engine_count:engines.length,engines:engines.map(x=>({provider:x.provider,model:x.model})),workforce_count:WORKFORCE.length,workforce:WORKFORCE,modes:["auto","fast","deep","consensus"],reason:engines.length?null:"Cloudflare Workers AI is unavailable; connect a provider or check the Worker AI binding.",capabilities:{memory:true,web_search:engines.some(x=>x.provider==="cloudflare"||x.provider==="openai"),function_calling:engines.some(x=>["cloudflare","groq","gemini","xai","deepseek","mistral","openrouter"].includes(x.provider)),file_search:true,mcp:true,skills:true,automatic_memory:!!env.AI,code_sandbox:"isolated_python_javascript",specialists:true,multi_provider:new Set(engines.map(x=>x.provider)).size>1,computer_use:false}},200,headers);
   }
   if(["/run","/dispatch","/orchestrate","/team-dispatch"].includes(path)&&request.method==="POST"){
     if(env.AI_ENABLED!=="true")return json({detail:{code:"AI_PROVIDER_UNAVAILABLE",message:"JP-Alpha is registered, but model inference is disabled. Add a provider key and enable AI."}},503,headers);
