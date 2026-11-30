@@ -133,7 +133,19 @@ async function complete(env:Env,candidates:Candidate[],messages:{role:string;con
    try{
     const working:any[]=messages.map(m=>({...m}));let usage={prompt_tokens:0,completion_tokens:0,total_tokens:0};
     for(let turn=0;turn<8;turn++){
-     const data=await env.AI.run(c.model,{messages:working,max_completion_tokens:outputLimit,stream:false,...(options.tools?{tools:RUNTIME_TOOLS,tool_choice:"auto"}:{})});
+     let data:any=await env.AI.run(c.model,{messages:working,max_completion_tokens:outputLimit,stream:!!options.onToken,...(options.tools?{tools:RUNTIME_TOOLS,tool_choice:"auto"}:{})});
+     if(options.onToken&&data&&typeof data.getReader==="function"){
+      const reader=data.getReader(),decoder=new TextDecoder();let buffer="",streamText="",streamCalls:any[]=[],streamUsage:any={};
+      const consume=(raw:string)=>{const line=raw.trim();if(!line.startsWith("data:"))return;const value=line.slice(5).trim();if(!value||value==="[DONE]")return;let event:any;try{event=JSON.parse(value)}catch{return;}
+       const token=typeof event.response==="string"?event.response:typeof event.choices?.[0]?.delta?.content==="string"?event.choices[0].delta.content:"";
+       if(token){streamText+=token;options.onToken?.(token);}
+       if(Array.isArray(event.tool_calls))streamCalls=event.tool_calls;
+       if(Array.isArray(event.choices?.[0]?.delta?.tool_calls))streamCalls=event.choices[0].delta.tool_calls;
+       if(event.usage)streamUsage=event.usage;
+      };
+      try{while(true){const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});const lines=buffer.split("\\n");buffer=lines.pop()||"";for(const line of lines)consume(line);}if(buffer)consume(buffer);}finally{reader.releaseLock();}
+      data={response:streamText,tool_calls:streamCalls,usage:streamUsage};
+     }
      const choice=data?.choices?.[0],message=choice?.message??{},calls=Array.isArray(message.tool_calls)?message.tool_calls:Array.isArray(data?.tool_calls)?data.tool_calls:[];
      const input=Number(data?.usage?.prompt_tokens)||0,output=Number(data?.usage?.completion_tokens)||0;
      usage.prompt_tokens+=input;usage.completion_tokens+=output;usage.total_tokens+=input+output;
