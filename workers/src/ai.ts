@@ -132,13 +132,13 @@ async function complete(env:Env,candidates:Candidate[],messages:{role:string;con
   if(c.provider==="cloudflare"&&env.AI){
    try{
     const working:any[]=messages.map(m=>({...m}));let usage={prompt_tokens:0,completion_tokens:0,total_tokens:0};
-    for(let turn=0;turn<5;turn++){
+    for(let turn=0;turn<8;turn++){
      const data=await env.AI.run(c.model,{messages:working,max_completion_tokens:outputLimit,stream:false,...(options.tools?{tools:RUNTIME_TOOLS,tool_choice:"auto"}:{})});
      const choice=data?.choices?.[0],message=choice?.message??{},calls=Array.isArray(message.tool_calls)?message.tool_calls:Array.isArray(data?.tool_calls)?data.tool_calls:[];
      const input=Number(data?.usage?.prompt_tokens)||0,output=Number(data?.usage?.completion_tokens)||0;
      usage.prompt_tokens+=input;usage.completion_tokens+=output;usage.total_tokens+=input+output;
      if(calls.length&&options.tools&&options.userId){
-      working.push({role:"assistant",content:message.content??"",tool_calls:calls.slice(0,4)});
+      working.push({role:"assistant",content:message.content??"",tool_calls:calls.slice(0,8)});
       const toolResults=await Promise.all(calls.slice(0,4).map(async(call:any,index:number)=>{
        const fn=call?.function??call,name=String(fn?.name||"");
        let args=fn?.arguments??call?.arguments??{};
@@ -252,7 +252,7 @@ export async function handleAiApi(request:Request,env:Env,user:User,headers:Head
   }
   if(path==="/status"&&method==="GET"){
     const candidates=env.AI_ENABLED==="true"?await userCandidates(env,user.sub):[];
-    return json({enabled:candidates.length>0,provider:candidates[0]?.provider??null,model:candidates[0]?.model??null,streaming:false,reason:candidates.length?null:env.AI_ENABLED==="true"?"Cloudflare Workers AI is unavailable and no external provider credential is configured.":"AI inference is disabled until an administrator enables it.",user_managed_keys:candidates.length>0,max_input_characters:100000,capabilities:{reasoning:true,vision:env.AI_VISION_ENABLED==="true"&&candidates.some(x=>["cloudflare","openai","anthropic","gemini","xai"].includes(x.provider)),web_search:candidates.some(x=>x.provider==="cloudflare"||x.provider==="openai"&&x.model.startsWith("gpt-6")),function_calling:candidates.some(x=>x.provider==="cloudflare"),file_search:candidates.some(x=>x.provider==="cloudflare"),computer_use:false,code_sandbox:"restricted_arithmetic",semantic_search:true,mcp:true,skills:true,automatic_memory:!!env.AI,memory:true,multi_agent:true}},200,headers);
+    return json({enabled:candidates.length>0,provider:candidates[0]?.provider??null,model:candidates[0]?.model??null,streaming:true,streaming_providers:candidates.filter(x=>x.provider!=="cloudflare").map(x=>x.provider),reason:candidates.length?null:env.AI_ENABLED==="true"?"Cloudflare Workers AI is unavailable and no external provider credential is configured.":"AI inference is disabled until an administrator enables it.",user_managed_keys:candidates.length>0,max_input_characters:100000,capabilities:{reasoning:true,vision:env.AI_VISION_ENABLED==="true"&&candidates.some(x=>["cloudflare","openai","anthropic","gemini","xai"].includes(x.provider)),web_search:candidates.some(x=>x.provider==="cloudflare"||x.provider==="openai"&&x.model.startsWith("gpt-6")),function_calling:candidates.some(x=>["cloudflare","groq","gemini","xai","deepseek","mistral","openrouter"].includes(x.provider)),file_search:candidates.some(x=>["cloudflare","groq","gemini","xai","deepseek","mistral","openrouter"].includes(x.provider)),computer_use:false,code_sandbox:"isolated_python_javascript",semantic_search:true,mcp:true,skills:true,automatic_memory:!!env.AI,memory:true,multi_agent:true}},200,headers);
   }
   const credentialMatch=path.match(/^\/credentials\/([0-9a-f-]{36})$/i);
   if(credentialMatch){
@@ -329,7 +329,7 @@ export async function handleJpAlphaApi(request:Request,env:Env,user:User,headers
   const url=new URL(request.url),path=url.pathname.replace(/^\/api\/v1\/(?:jp-alpha|agents)/,"").replace(/\/$/,"");
   if(path==="/status"&&request.method==="GET"){
     const engines=env.AI_ENABLED==="true"?await userCandidates(env,user.sub):[];
-    return json({model:"JP-Alpha",version:"4.0-keyless-runtime",identity:"Jopearl AI Unified Intelligence",enabled:engines.length>0,engine_count:engines.length,engines:engines.map(x=>({provider:x.provider,model:x.model})),workforce_count:WORKFORCE.length,workforce:WORKFORCE,modes:["auto","fast","deep","consensus"],reason:engines.length?null:"Cloudflare Workers AI is unavailable; connect a provider or check the Worker AI binding.",capabilities:{memory:true,web_search:engines.some(x=>x.provider==="cloudflare"||x.provider==="openai"),function_calling:engines.some(x=>x.provider==="cloudflare"),file_search:true,mcp:true,skills:true,automatic_memory:!!env.AI,code_sandbox:"restricted_arithmetic",specialists:true,multi_provider:new Set(engines.map(x=>x.provider)).size>1,computer_use:false}},200,headers);
+    return json({model:"JP-Alpha",version:"4.0-keyless-runtime",identity:"Jopearl AI Unified Intelligence",enabled:engines.length>0,engine_count:engines.length,engines:engines.map(x=>({provider:x.provider,model:x.model})),workforce_count:WORKFORCE.length,workforce:WORKFORCE,modes:["auto","fast","deep","consensus"],reason:engines.length?null:"Cloudflare Workers AI is unavailable; connect a provider or check the Worker AI binding.",capabilities:{memory:true,web_search:engines.some(x=>x.provider==="cloudflare"||x.provider==="openai"),function_calling:engines.some(x=>["cloudflare","groq","gemini","xai","deepseek","mistral","openrouter"].includes(x.provider)),file_search:true,mcp:true,skills:true,automatic_memory:!!env.AI,code_sandbox:"isolated_python_javascript",specialists:true,multi_provider:new Set(engines.map(x=>x.provider)).size>1,computer_use:false}},200,headers);
   }
   if(["/run","/dispatch","/orchestrate","/team-dispatch"].includes(path)&&request.method==="POST"){
     if(env.AI_ENABLED!=="true")return json({detail:{code:"AI_PROVIDER_UNAVAILABLE",message:"JP-Alpha is registered, but model inference is disabled. Add a provider key and enable AI."}},503,headers);
