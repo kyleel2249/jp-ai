@@ -88,6 +88,59 @@ export async function generateAssistantResponse(
   return result;
 }
 
+
+export async function generateAssistantResponseStream(
+  token: string, conversationId: string, message: string, requestKey: string, attachmentIds: string[] = [],
+  onDelta: (text: string) => void,
+): Promise<GeneratedAssistantMessage> {
+  if (!baseUrl) throw new ApiError(503);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 120_000);
+  try {
+    const response = await fetch(baseUrl + "/api/v1/ai/generate/stream", {
+      method: "POST", signal: controller.signal,
+      headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", ...idempotency(requestKey) },
+      body: JSON.stringify({ conversation_id: conversationId, message, attachment_ids: attachmentIds.slice(0, 4) }),
+    });
+    if (!response.ok) throw new ApiError(response.status);
+    let result: GeneratedAssistantMessage | null = null;
+    let failure = "";
+    const consume = (raw: string) => {
+      const line = raw.trim();
+      if (!line.startsWith("data:")) return;
+      const value = line.slice(5).trim();
+      if (!value || value === "[DONE]") return;
+      let event: any;
+      try { event = JSON.parse(value); } catch { return; }
+      if (event.type === "delta" && typeof event.text === "string") onDelta(event.text);
+      else if (event.type === "complete" && event.message) result = event.message as GeneratedAssistantMessage;
+      else if (event.type === "error") failure = String(event.message || "AI generation failed");
+    };
+    if (response.body && typeof response.body.getReader === "function") {
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      try {
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split("\n");
+          buffer = lines.pop() || "";
+          lines.forEach(consume);
+        }
+        if (buffer) consume(buffer);
+      } finally { reader.releaseLock(); }
+    } else {
+      const body = await response.text();
+      body.split(/\r?\n/).forEach(consume);
+    }
+    if (failure) throw new Error(failure);
+    if (!result) throw new ApiError(502);
+    return result;
+  } finally { clearTimeout(timer); }
+}
+
 export async function getAiProviderStatus(token: string): Promise<{
   enabled: boolean; provider: string | null; model: string | null; reason: string | null;
 } | null> {
