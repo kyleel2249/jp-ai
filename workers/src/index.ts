@@ -27,6 +27,7 @@ export interface Env {
   AI_DEFAULT_MODEL?: string;
   AI_MAX_OUTPUT_TOKENS?: string;
   AI_REQUESTS_PER_MINUTE?: string;
+  AI_UNMETERED_DEVELOPMENT?: string;
   MEDIA_VIDEO_ENABLED?: string;
   AI_VISION_ENABLED?: string;
   AI_AUDIO_TRANSCRIPTION_ENABLED?: string;
@@ -76,7 +77,7 @@ export default { async fetch(request:Request,env:Env,ctx:ExecutionContext):Promi
  const requestId=request.headers.get("X-Request-ID")?.slice(0,80)??crypto.randomUUID();
  try{
   const claims=await authenticate(request,env);if(!claims)return json({detail:"Bearer token required"},401,headers);
-  if(await limited(env,claims.sub)){const h=new Headers(headers);h.set("retry-after","60");return json({detail:"Too many requests"},429,h)}
+  if(!(env.AI_UNMETERED_DEVELOPMENT==="true"&&url.pathname.startsWith("/api/v1/ai"))&&await limited(env,claims.sub)){const h=new Headers(headers);h.set("retry-after","60");return json({detail:"Too many requests"},429,h)}
   if(url.pathname==="/api/v1/capabilities")return await handleCapabilitiesApi(request,env,claims,headers);
   if(url.pathname==="/api/v1/workflows"||url.pathname.startsWith("/api/v1/workflows/"))return await handleWorkflowApi(request,env,claims,headers);
   if(url.pathname==="/api/v1/markets/fx"||url.pathname==="/api/v1/markets/fx/venues")return await handleFxApi(request,env,claims,headers);

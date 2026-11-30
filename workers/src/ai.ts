@@ -11,6 +11,12 @@ type Env = {
   AI_DEFAULT_MODEL?: string;
   AI_MAX_OUTPUT_TOKENS?: string;
   AI_REQUESTS_PER_MINUTE?: string;
+  AI_UNMETERED_DEVELOPMENT?: string;
+  AI_MAX_TOOL_ROUNDS?: string;
+  AI_MAX_TOOL_CALLS_PER_ROUND?: string;
+  AI_PROVIDER_TIMEOUT_MS?: string;
+  AI_HISTORY_MESSAGES?: string;
+  AI_MEMORY_ITEMS?: string;
   OPENAI_API_KEY?: string; GROQ_API_KEY?: string; GEMINI_API_KEY?: string;
   XAI_API_KEY?: string; ANTHROPIC_API_KEY?: string; DEEPSEEK_API_KEY?: string;
   MISTRAL_API_KEY?: string; OPENROUTER_API_KEY?: string;
@@ -127,13 +133,13 @@ async function complete(env:Env,candidates:Candidate[],messages:{role:string;con
  if(env.AI_ENABLED!=="true")throw Object.assign(new Error("AI_DISABLED"),{status:503});
  const pool=options.preferred?[options.preferred,...candidates.filter(x=>x!==options.preferred)]:candidates;
  if(!pool.length)throw Object.assign(new Error("AI_PROVIDER_UNAVAILABLE"),{status:503});
- let last=502;const outputLimit=Math.min(8192,Math.max(128,options.maxTokens??(Number(env.AI_MAX_OUTPUT_TOKENS)||1200)));
+ let last=502;const configuredOutput=Number(options.maxTokens??env.AI_MAX_OUTPUT_TOKENS??0);const outputLimit=Number.isFinite(configuredOutput)&&configuredOutput>0?Math.max(128,configuredOutput):0;const toolRoundLimit=Number(env.AI_MAX_TOOL_ROUNDS??0)>0?Math.floor(Number(env.AI_MAX_TOOL_ROUNDS)):Infinity;const toolCallLimit=Number(env.AI_MAX_TOOL_CALLS_PER_ROUND??0)>0?Math.floor(Number(env.AI_MAX_TOOL_CALLS_PER_ROUND)):Infinity;const providerTimeout=Number(env.AI_PROVIDER_TIMEOUT_MS??0);const requestSignal=Number.isFinite(providerTimeout)&&providerTimeout>0?AbortSignal.timeout(providerTimeout):undefined;
  for(const c of pool){
   if(c.provider==="cloudflare"&&env.AI){
    try{
     const working:any[]=messages.map(m=>({...m}));let usage={prompt_tokens:0,completion_tokens:0,total_tokens:0};
-    for(let turn=0;turn<8;turn++){
-     let data:any=await env.AI.run(c.model,{messages:working,max_completion_tokens:outputLimit,stream:!!options.onToken,...(options.tools?{tools:RUNTIME_TOOLS,tool_choice:"auto"}:{})});
+    for(let turn=0;turn<toolRoundLimit;turn++){
+     let data:any=await env.AI.run(c.model,{messages:working,...(outputLimit?{max_completion_tokens:outputLimit}:{}),stream:!!options.onToken,...(options.tools?{tools:RUNTIME_TOOLS,tool_choice:"auto"}:{})});
      if(options.onToken&&data&&typeof data.getReader==="function"){
       const reader=data.getReader(),decoder=new TextDecoder();let buffer="",streamText="",streamCalls:any[]=[],streamUsage:any={};
       const consume=(raw:string)=>{const line=raw.trim();if(!line.startsWith("data:"))return;const value=line.slice(5).trim();if(!value||value==="[DONE]")return;let event:any;try{event=JSON.parse(value)}catch{return;}
@@ -150,8 +156,8 @@ async function complete(env:Env,candidates:Candidate[],messages:{role:string;con
      const input=Number(data?.usage?.prompt_tokens)||0,output=Number(data?.usage?.completion_tokens)||0;
      usage.prompt_tokens+=input;usage.completion_tokens+=output;usage.total_tokens+=input+output;
      if(calls.length&&options.tools&&options.userId){
-      working.push({role:"assistant",content:message.content??"",tool_calls:calls.slice(0,8)});
-      const toolResults=await Promise.all(calls.slice(0,8).map(async(call:any,index:number)=>{
+      const selectedCalls=calls.slice(0,toolCallLimit);working.push({role:"assistant",content:message.content??"",tool_calls:selectedCalls});
+      const toolResults=await Promise.all(selectedCalls.map(async(call:any,index:number)=>{
        const fn=call?.function??call,name=String(fn?.name||"");
        let args=fn?.arguments??call?.arguments??{};
        if(typeof args==="string"){try{args=JSON.parse(args)}catch{args={}}}
@@ -174,13 +180,13 @@ async function complete(env:Env,candidates:Candidate[],messages:{role:string;con
   const endpoint=c.base_url.replace(/\/$/,"")+(isOpenAI?"/responses":isAnthropic?"/messages":"/chat/completions");
   const headers:Record<string,string>=isAnthropic?{"x-api-key":c.key,"anthropic-version":"2023-06-01","content-type":"application/json"}:{"authorization":"Bearer "+c.key,"content-type":"application/json"};
   const working:any[]=messages.map(m=>({...m}));
-  for(let turn=0;turn<(supportsChatTools?8:1);turn++){
+  for(let turn=0;turn<(supportsChatTools?toolRoundLimit:1);turn++){
    let payload:any;
-   if(isOpenAI){payload={model:c.model,input:working.map(m=>({role:m.role,content:Array.isArray(m.content)?m.content.map((part:any)=>part.type==="text"?{type:"input_text",text:part.text}:part.type==="image_url"?{type:"input_image",image_url:part.image_url.url,detail:"auto"}:part):m.content})),max_output_tokens:outputLimit,store:false};if(c.model.startsWith("gpt-6"))payload.reasoning={effort:options.reasoning??(c.model.includes("astra")?"high":"medium")};if(options.research&&c.model.startsWith("gpt-6"))payload.tools=[{type:"web_search"}];}
-   else if(isAnthropic){payload={model:c.model,system:working.filter(m=>m.role==="system").map(m=>m.content).join("\n\n"),messages:working.filter(m=>m.role!=="system").map(m=>({role:m.role,content:Array.isArray(m.content)?m.content.map((part:any)=>part.type==="image_url"?{type:"image",source:{type:"base64",media_type:part.image_url.url.split(";")[0].replace("data:",""),data:part.image_url.url.split(",")[1]}}:part):m.content})),max_tokens:outputLimit};}
-   else {payload={model:c.model,messages:working,max_tokens:outputLimit,stream:!!options.onToken};if(supportsChatTools){payload.tools=RUNTIME_TOOLS;payload.tool_choice="auto";}}
+   if(isOpenAI){payload={model:c.model,input:working.map(m=>({role:m.role,content:Array.isArray(m.content)?m.content.map((part:any)=>part.type==="text"?{type:"input_text",text:part.text}:part.type==="image_url"?{type:"input_image",image_url:part.image_url.url,detail:"auto"}:part):m.content})),...(outputLimit?{max_output_tokens:outputLimit}:{}),store:false};if(c.model.startsWith("gpt-6"))payload.reasoning={effort:options.reasoning??(c.model.includes("astra")?"high":"medium")};if(options.research&&c.model.startsWith("gpt-6"))payload.tools=[{type:"web_search"}];}
+   else if(isAnthropic){payload={model:c.model,system:working.filter(m=>m.role==="system").map(m=>m.content).join("\n\n"),messages:working.filter(m=>m.role!=="system").map(m=>({role:m.role,content:Array.isArray(m.content)?m.content.map((part:any)=>part.type==="image_url"?{type:"image",source:{type:"base64",media_type:part.image_url.url.split(";")[0].replace("data:",""),data:part.image_url.url.split(",")[1]}}:part):m.content})),max_tokens:outputLimit||32768};}
+   else {payload={model:c.model,messages:working,...(outputLimit?{max_tokens:outputLimit}:{}),stream:!!options.onToken};if(supportsChatTools){payload.tools=RUNTIME_TOOLS;payload.tool_choice="auto";}}
    try{
-    const response=await fetch(endpoint,{method:"POST",headers,body:JSON.stringify(payload),signal:AbortSignal.timeout(90000)});
+    const response=await fetch(endpoint,{method:"POST",headers,body:JSON.stringify(payload),...(requestSignal?{signal:requestSignal}:{})});
     if(!response.ok){last=response.status;if([401,403,408,429].includes(last)||last>=500)continue;break;}
     let data:any;
     if(options.onToken&&!isOpenAI&&!isAnthropic&&response.body){
@@ -195,7 +201,7 @@ async function complete(env:Env,candidates:Candidate[],messages:{role:string;con
      data={choices:[{message:{content:streamText,tool_calls:[...toolMap.entries()].sort((a,b)=>a[0]-b[0]).map(x=>x[1])}}],usage};
     }else data=await response.json() as any;
     const assistant=data?.choices?.[0]?.message??{};
-    const calls=Array.isArray(assistant.tool_calls)?assistant.tool_calls.slice(0,8):[];
+    const calls=Array.isArray(assistant.tool_calls)?assistant.tool_calls.slice(0,toolCallLimit):[];
     if(calls.length&&supportsChatTools){
      working.push({role:"assistant",content:assistant.content??null,tool_calls:calls});
      const results=await Promise.all(calls.map(async(call:any,index:number)=>{
@@ -228,13 +234,14 @@ async function saveAssistant(env:Env,userId:string,conversationId:string,result:
 async function ownedConversation(env:Env,userId:string,id:string) {
   return env.DB.prepare("SELECT id,title FROM conversations WHERE id=? AND user_id=?").bind(id,userId).first<any>();
 }
-async function history(env:Env,userId:string,conversationId:string,limit=20) {
+async function history(env:Env,userId:string,conversationId:string,limit=Number(env.AI_HISTORY_MESSAGES)||40) {
   const rows=await env.DB.prepare("SELECT role,content FROM messages WHERE conversation_id=? AND user_id=? ORDER BY created_at DESC,id DESC LIMIT ?").bind(conversationId,userId,limit).all<any>();
   return (rows.results??[]).reverse().filter((x:any)=>["user","assistant"].includes(x.role));
 }
 async function memories(env:Env,userId:string) {
-  const rows=await env.DB.prepare("SELECT kind,content FROM memories WHERE user_id=? ORDER BY updated_at DESC LIMIT 8").bind(userId).all<any>();
-  const summaries=await env.DB.prepare("SELECT scope_key,summary FROM memory_summaries WHERE user_id=? ORDER BY updated_at DESC LIMIT 4").bind(userId).all<any>();
+  const memoryLimit=Math.max(1,Number(env.AI_MEMORY_ITEMS)||24);
+  const rows=await env.DB.prepare("SELECT kind,content FROM memories WHERE user_id=? ORDER BY updated_at DESC LIMIT ?").bind(userId,memoryLimit).all<any>();
+  const summaries=await env.DB.prepare("SELECT scope_key,summary FROM memory_summaries WHERE user_id=? ORDER BY updated_at DESC LIMIT ?").bind(userId,Math.max(4,Math.ceil(memoryLimit/2))).all<any>();
   const explicit=(rows.results??[]).map((x:any)=>"- ["+x.kind+"] "+String(x.content).slice(0,1000));
   const durable=(summaries.results??[]).map((x:any)=>"- [conversation summary: "+x.scope_key+"] "+String(x.summary).slice(0,2500));
   return [...explicit,...durable].join("\n");
@@ -285,7 +292,7 @@ export async function handleAiApi(request:Request,env:Env,user:User,headers:Head
   const streamMode=path==="/generate/stream";
   if((path==="/generate"||streamMode)&&method==="POST"){
     if(env.AI_ENABLED!=="true")return json({detail:{code:"AI_PROVIDER_UNAVAILABLE",message:"AI inference is disabled. Configure the encryption secret and enable AI after verification."}},503,headers);
-    if(!await allowAiRequest(env,user.sub,Math.min(60,Math.max(1,Number(env.AI_REQUESTS_PER_MINUTE)||20)))){const h=new Headers(headers);h.set("retry-after","60");return json({detail:{code:"AI_RATE_LIMITED",message:"AI request limit reached; retry after one minute."}},429,h);}
+    if(env.AI_UNMETERED_DEVELOPMENT!=="true"&&!await allowAiRequest(env,user.sub,Math.max(1,Number(env.AI_REQUESTS_PER_MINUTE)||20))){const h=new Headers(headers);h.set("retry-after","60");return json({detail:{code:"AI_RATE_LIMITED",message:"AI request limit reached; retry after one minute."}},429,h);}
     const p=await parseBody(request);if(!p)return json({detail:"Invalid JSON"},400,headers);
     const conversationId=safeText(p.conversation_id,36),message=safeText(p.message,30000);
     if(!/^[0-9a-f-]{36}$/i.test(conversationId)||!message)return json({detail:"conversation_id and message are required"},422,headers);

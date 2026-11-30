@@ -13,10 +13,9 @@ async function reserve(env:Env,user:string,kind:"images"|"speech_chars",amount:n
  await env.DB.prepare("INSERT INTO media_global_usage_daily(usage_date,"+kind+",updated_at) VALUES(?,?,?) ON CONFLICT(usage_date) DO UPDATE SET "+kind+"="+kind+"+excluded."+kind+",updated_at=excluded.updated_at").bind(d,amount,t).run();
 }
 async function reserveVideo(env:Env,user:string){
- const d=day(),t=stamp(),u=await env.DB.prepare("INSERT INTO media_usage_daily(user_id,usage_date,videos,updated_at) VALUES(?,?,1,?) ON CONFLICT(user_id,usage_date) DO UPDATE SET videos=videos+1,updated_at=excluded.updated_at RETURNING videos").bind(user,d,t).first<any>();
- if(Number(u?.videos||0)>1){await env.DB.prepare("UPDATE media_usage_daily SET videos=MAX(0,videos-1),updated_at=? WHERE user_id=? AND usage_date=?").bind(t,user,d).run();throw Object.assign(new Error("user_video_daily_limit"),{status:429});}
- const g=await env.DB.prepare("INSERT INTO media_global_usage_daily(usage_date,videos,updated_at) VALUES(?,1,?) ON CONFLICT(usage_date) DO UPDATE SET videos=videos+1,updated_at=excluded.updated_at RETURNING videos").bind(d,t).first<any>();
- if(Number(g?.videos||0)>3){await env.DB.prepare("UPDATE media_global_usage_daily SET videos=MAX(0,videos-1),updated_at=? WHERE usage_date=?").bind(t,d).run();await env.DB.prepare("UPDATE media_usage_daily SET videos=MAX(0,videos-1),updated_at=? WHERE user_id=? AND usage_date=?").bind(t,user,d).run();throw Object.assign(new Error("global_video_daily_limit"),{status:429});}
+ const d=day(),t=stamp();
+ await env.DB.prepare("INSERT INTO media_usage_daily(user_id,usage_date,videos,updated_at) VALUES(?,?,1,?) ON CONFLICT(user_id,usage_date) DO UPDATE SET videos=videos+1,updated_at=excluded.updated_at").bind(user,d,t).run();
+ await env.DB.prepare("INSERT INTO media_global_usage_daily(usage_date,videos,updated_at) VALUES(?,1,?) ON CONFLICT(usage_date) DO UPDATE SET videos=videos+1,updated_at=excluded.updated_at").bind(d,t).run();
 }
 async function releaseVideo(env:Env,user:string){const d=day(),t=stamp();await env.DB.prepare("UPDATE media_usage_daily SET videos=MAX(0,videos-1),updated_at=? WHERE user_id=? AND usage_date=?").bind(t,user,d).run();await env.DB.prepare("UPDATE media_global_usage_daily SET videos=MAX(0,videos-1),updated_at=? WHERE usage_date=?").bind(t,d).run();}
 async function save(env:Env,user:string,job:string,kind:"image"|"audio"|"video",bytes:Uint8Array,mime:string,filename:string,prompt:string,model:string,meta:any){
@@ -70,7 +69,7 @@ function makePlan(prompt:string,format:string){
 async function usage(env:Env,user:string){
  const d=day(),r=await env.DB.prepare("SELECT images,speech_chars,videos FROM media_usage_daily WHERE user_id=? AND usage_date=?").bind(user,d).first<any>();
  const g=await env.DB.prepare("SELECT images,speech_chars,videos FROM media_global_usage_daily WHERE usage_date=?").bind(d).first<any>();
- return {date_utc:d,limits:{images_per_user:"unlimited",speech_characters_per_user:"unlimited",global_images:"unlimited",global_speech_characters:"unlimited",videos_per_user:1,global_videos:3},used:{images:r?.images||0,speech_characters:r?.speech_chars||0,videos:r?.videos||0,global_images:g?.images||0,global_speech_characters:g?.speech_chars||0,global_videos:g?.videos||0},remaining:null,reset:"00:00 UTC"};
+ return {date_utc:d,limits:{images_per_user:"unlimited",speech_characters_per_user:"unlimited",global_images:"unlimited",global_speech_characters:"unlimited",videos_per_user:"unlimited",global_videos:"unlimited"},used:{images:r?.images||0,speech_characters:r?.speech_chars||0,videos:r?.videos||0,global_images:g?.images||0,global_speech_characters:g?.speech_chars||0,global_videos:g?.videos||0},remaining:null,reset:"00:00 UTC"};
 }
 async function generatePlan(env:Env,prompt:string,format:string){
  const fallback=makePlan(prompt,format);
