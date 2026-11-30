@@ -179,7 +179,7 @@ async function complete(env:Env,candidates:Candidate[],messages:{role:string;con
       for(const part of delta.tool_calls??[]){const index=Number(part.index??0),prior=toolMap.get(index)||{id:"",type:"function",function:{name:"",arguments:""}};if(part.id)prior.id=part.id;if(part.function?.name)prior.function.name+=part.function.name;if(part.function?.arguments)prior.function.arguments+=part.function.arguments;toolMap.set(index,prior);}
       if(event.usage)usage=event.usage;
      };
-     try{while(true){const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});const lines=buffer.split("\\n");buffer=lines.pop()||"";for(const line of lines)consume(line);}if(buffer)consume(buffer);}finally{reader.releaseLock();}
+     try{while(true){const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});const lines=buffer.split("\n");buffer=lines.pop()||"";for(const line of lines)consume(line);}if(buffer)consume(buffer);}finally{reader.releaseLock();}
      data={choices:[{message:{content:streamText,tool_calls:[...toolMap.entries()].sort((a,b)=>a[0]-b[0]).map(x=>x[1])}}],usage};
     }else data=await response.json() as any;
     const assistant=data?.choices?.[0]?.message??{};
@@ -287,7 +287,7 @@ export async function handleAiApi(request:Request,env:Env,user:User,headers:Head
     const hashHex=[...new Uint8Array(requestHash)].map(x=>x.toString(16).padStart(2,"0")).join("");
     if(requestKey){
       const prior=await env.DB.prepare("SELECT request_hash,response_json FROM ai_idempotency WHERE user_id=? AND idempotency_key=?").bind(user.sub,requestKey).first<any>();
-      if(prior){if(prior.request_hash!==hashHex)return json({detail:"Idempotency key conflict"},409,headers);const saved=JSON.parse(prior.response_json);if(streamMode){const body="data: "+JSON.stringify({type:"complete",message:saved})+"\\n\\n"+"data: [DONE]\\n\\n";return new Response(body,{status:200,headers:{"content-type":"text/event-stream; charset=utf-8","cache-control":"no-cache","x-accel-buffering":"no"}});}return json(saved,200,headers);}
+      if(prior){if(prior.request_hash!==hashHex)return json({detail:"Idempotency key conflict"},409,headers);const saved=JSON.parse(prior.response_json);if(streamMode){const body="data: "+JSON.stringify({type:"complete",message:saved})+"\n\n"+"data: [DONE]\n\n";return new Response(body,{status:200,headers:{"content-type":"text/event-stream; charset=utf-8","cache-control":"no-cache","x-accel-buffering":"no"}});}return json(saved,200,headers);}
     }
     let candidate=await userCandidates(env,user.sub);
     if(inlineImages.length){candidate=visionCandidates(env,candidate);if(!candidate.length)return json({detail:"No configured provider supports inline image understanding. Enable Workers AI vision or configure a supported vision provider."},503,headers);}
@@ -304,7 +304,7 @@ export async function handleAiApi(request:Request,env:Env,user:User,headers:Head
     };
     if(streamMode){
       const encoder=new TextEncoder();
-      const body=new ReadableStream<Uint8Array>({start(controller){const emit=(event:any)=>controller.enqueue(encoder.encode("data: "+JSON.stringify(event)+"\\n\\n"));void runGeneration(text=>emit({type:"delta",text})).then(saved=>{emit({type:"complete",message:saved});controller.enqueue(encoder.encode("data: [DONE]\\n\\n"));controller.close();}).catch(error=>{emit({type:"error",message:error instanceof Error?error.message:"AI generation failed"});controller.close();});}});
+      const body=new ReadableStream<Uint8Array>({start(controller){const emit=(event:any)=>controller.enqueue(encoder.encode("data: "+JSON.stringify(event)+"\n\n"));void runGeneration(text=>emit({type:"delta",text})).then(saved=>{emit({type:"complete",message:saved});controller.enqueue(encoder.encode("data: [DONE]\\n\\n"));controller.close();}).catch(error=>{emit({type:"error",message:error instanceof Error?error.message:"AI generation failed"});controller.close();});}});
       const h=new Headers(headers);h.set("content-type","text/event-stream; charset=utf-8");h.set("cache-control","no-cache, no-transform");h.set("x-accel-buffering","no");
       return new Response(body,{status:200,headers:h});
     }
