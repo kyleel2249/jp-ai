@@ -28,7 +28,6 @@ export interface Env {
   AI_MAX_OUTPUT_TOKENS?: string;
   AI_REQUESTS_PER_MINUTE?: string;
   AI_UNMETERED_DEVELOPMENT?: string;
-  MEDIA_UNMETERED_DEVELOPMENT?: string;
   MEDIA_VIDEO_ENABLED?: string;
   AI_VISION_ENABLED?: string;
   AI_AUDIO_TRANSCRIPTION_ENABLED?: string;
