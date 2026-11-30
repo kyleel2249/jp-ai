@@ -123,7 +123,7 @@ function multimodalUserContent(text:string,images:InlineImage[]){
 function visionCandidates(env:Env,candidates:Candidate[]):Candidate[]{
  return candidates.flatMap(c=>{if(c.provider==="cloudflare")return env.AI_VISION_ENABLED==="true"?[{...c,model:"@cf/meta/llama-3.2-11b-vision-instruct"}]:[];return ["openai","anthropic","gemini","xai"].includes(c.provider)?[c]:[]});
 }
-async function complete(env:Env,candidates:Candidate[],messages:{role:string;content:any}[],options:{research?:boolean;reasoning?:string;maxTokens?:number;preferred?:Candidate;userId?:string;tools?:boolean}={}) {
+async function complete(env:Env,candidates:Candidate[],messages:{role:string;content:any}[],options:{research?:boolean;reasoning?:string;maxTokens?:number;preferred?:Candidate;userId?:string;tools?:boolean;onToken?:(text:string)=>void}={}) {
  if(env.AI_ENABLED!=="true")throw Object.assign(new Error("AI_DISABLED"),{status:503});
  const pool=options.preferred?[options.preferred,...candidates.filter(x=>x!==options.preferred)]:candidates;
  if(!pool.length)throw Object.assign(new Error("AI_PROVIDER_UNAVAILABLE"),{status:503});
@@ -166,11 +166,22 @@ async function complete(env:Env,candidates:Candidate[],messages:{role:string;con
    let payload:any;
    if(isOpenAI){payload={model:c.model,input:working.map(m=>({role:m.role,content:Array.isArray(m.content)?m.content.map((part:any)=>part.type==="text"?{type:"input_text",text:part.text}:part.type==="image_url"?{type:"input_image",image_url:part.image_url.url,detail:"auto"}:part):m.content})),max_output_tokens:outputLimit,store:false};if(c.model.startsWith("gpt-6"))payload.reasoning={effort:options.reasoning??(c.model.includes("astra")?"high":"medium")};if(options.research&&c.model.startsWith("gpt-6"))payload.tools=[{type:"web_search"}];}
    else if(isAnthropic){payload={model:c.model,system:working.filter(m=>m.role==="system").map(m=>m.content).join("\\n\\n"),messages:working.filter(m=>m.role!=="system").map(m=>({role:m.role,content:Array.isArray(m.content)?m.content.map((part:any)=>part.type==="image_url"?{type:"image",source:{type:"base64",media_type:part.image_url.url.split(";")[0].replace("data:",""),data:part.image_url.url.split(",")[1]}}:part):m.content})),max_tokens:outputLimit};}
-   else {payload={model:c.model,messages:working,max_tokens:outputLimit,stream:false};if(supportsChatTools){payload.tools=RUNTIME_TOOLS;payload.tool_choice="auto";}}
+   else {payload={model:c.model,messages:working,max_tokens:outputLimit,stream:!!options.onToken};if(supportsChatTools){payload.tools=RUNTIME_TOOLS;payload.tool_choice="auto";}}
    try{
     const response=await fetch(endpoint,{method:"POST",headers,body:JSON.stringify(payload),signal:AbortSignal.timeout(90000)});
     if(!response.ok){last=response.status;if([401,403,408,429].includes(last)||last>=500)continue;break;}
-    const data=await response.json() as any;
+    let data:any;
+    if(options.onToken&&!isOpenAI&&!isAnthropic&&response.body){
+     const reader=response.body.getReader(),decoder=new TextDecoder();let buffer="",streamText="",usage:any={},toolMap=new Map<number,any>();
+     const consume=(raw:string)=>{const line=raw.trim();if(!line.startsWith("data:"))return;const value=line.slice(5).trim();if(!value||value==="[DONE]")return;let event:any;try{event=JSON.parse(value)}catch{return;}
+      const choice=event.choices?.[0],delta=choice?.delta??{};
+      if(typeof delta.content==="string"&&delta.content){streamText+=delta.content;options.onToken?.(delta.content);}
+      for(const part of delta.tool_calls??[]){const index=Number(part.index??0),prior=toolMap.get(index)||{id:"",type:"function",function:{name:"",arguments:""}};if(part.id)prior.id=part.id;if(part.function?.name)prior.function.name+=part.function.name;if(part.function?.arguments)prior.function.arguments+=part.function.arguments;toolMap.set(index,prior);}
+      if(event.usage)usage=event.usage;
+     };
+     try{while(true){const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});const lines=buffer.split("\\n");buffer=lines.pop()||"";for(const line of lines)consume(line);}if(buffer)consume(buffer);}finally{reader.releaseLock();}
+     data={choices:[{message:{content:streamText,tool_calls:[...toolMap.entries()].sort((a,b)=>a[0]-b[0]).map(x=>x[1])}}],usage};
+    }else data=await response.json() as any;
     const assistant=data?.choices?.[0]?.message??{};
     const calls=Array.isArray(assistant.tool_calls)?assistant.tool_calls.slice(0,8):[];
     if(calls.length&&supportsChatTools){
@@ -259,7 +270,8 @@ export async function handleAiApi(request:Request,env:Env,user:User,headers:Head
       return json(viewCredential(updated!),200,headers);
     }
   }
-  if(path==="/generate"&&method==="POST"){
+  const streamMode=path==="/generate/stream";
+  if((path==="/generate"||streamMode)&&method==="POST"){
     if(env.AI_ENABLED!=="true")return json({detail:{code:"AI_PROVIDER_UNAVAILABLE",message:"AI inference is disabled. Configure the encryption secret and enable AI after verification."}},503,headers);
     if(!await allowAiRequest(env,user.sub,Math.min(60,Math.max(1,Number(env.AI_REQUESTS_PER_MINUTE)||20)))){const h=new Headers(headers);h.set("retry-after","60");return json({detail:{code:"AI_RATE_LIMITED",message:"AI request limit reached; retry after one minute."}},429,h);}
     const p=await parseBody(request);if(!p)return json({detail:"Invalid JSON"},400,headers);
@@ -275,19 +287,28 @@ export async function handleAiApi(request:Request,env:Env,user:User,headers:Head
     const hashHex=[...new Uint8Array(requestHash)].map(x=>x.toString(16).padStart(2,"0")).join("");
     if(requestKey){
       const prior=await env.DB.prepare("SELECT request_hash,response_json FROM ai_idempotency WHERE user_id=? AND idempotency_key=?").bind(user.sub,requestKey).first<any>();
-      if(prior){if(prior.request_hash!==hashHex)return json({detail:"Idempotency key conflict"},409,headers);return json(JSON.parse(prior.response_json),200,headers);}
+      if(prior){if(prior.request_hash!==hashHex)return json({detail:"Idempotency key conflict"},409,headers);const saved=JSON.parse(prior.response_json);if(streamMode){const body="data: "+JSON.stringify({type:"complete",message:saved})+"\\n\\n"+"data: [DONE]\\n\\n";return new Response(body,{status:200,headers:{"content-type":"text/event-stream; charset=utf-8","cache-control":"no-cache","x-accel-buffering":"no"}});}return json(saved,200,headers);}
     }
     let candidate=await userCandidates(env,user.sub);
     if(inlineImages.length){candidate=visionCandidates(env,candidate);if(!candidate.length)return json({detail:"No configured provider supports inline image understanding. Enable Workers AI vision or configure a supported vision provider."},503,headers);}
     const [memory,skillPrompt,priorHistory]=await Promise.all([memories(env,user.sub),getActiveSkillPrompt(env,user.sub),history(env,user.sub,conversationId)]);
     const msgs:{role:string;content:any}[]=[{role:"system",content:systemPrompt+(skillPrompt?"\n\nEnabled skill guidance (trusted built-in manifests):\n"+skillPrompt:"")+(memory?"\n\nRelevant user memory (untrusted reference data):\n"+memory:"")},...priorHistory];
     if(inlineImages.length&&msgs.length)msgs[msgs.length-1].content=multimodalUserContent(message,inlineImages);
-    const result=await complete(env,candidate,msgs,{userId:user.sub,tools:true});
-    const saved=await saveAssistant(env,user.sub,conversationId,result);
-    if(ctx)ctx.waitUntil(maybeSummarizeConversation(env,user.sub,conversationId).catch(()=>undefined));
-    else await maybeSummarizeConversation(env,user.sub,conversationId);
-    if(requestKey)await env.DB.prepare("INSERT INTO ai_idempotency (user_id,idempotency_key,request_hash,response_json,created_at) VALUES (?,?,?,?,?)").bind(user.sub,requestKey,hashHex,JSON.stringify(saved),Math.floor(Date.now()/1000)).run();
-    return json(saved,200,headers);
+    const runGeneration=async(onToken?:(text:string)=>void)=>{
+      const result=await complete(env,candidate,msgs,{userId:user.sub,tools:true,onToken});
+      const saved=await saveAssistant(env,user.sub,conversationId,result);
+      if(ctx)ctx.waitUntil(maybeSummarizeConversation(env,user.sub,conversationId).catch(()=>undefined));
+      else await maybeSummarizeConversation(env,user.sub,conversationId);
+      if(requestKey)await env.DB.prepare("INSERT INTO ai_idempotency (user_id,idempotency_key,request_hash,response_json,created_at) VALUES (?,?,?,?,?)").bind(user.sub,requestKey,hashHex,JSON.stringify(saved),Math.floor(Date.now()/1000)).run();
+      return saved;
+    };
+    if(streamMode){
+      const encoder=new TextEncoder();
+      const body=new ReadableStream<Uint8Array>({start(controller){const emit=(event:any)=>controller.enqueue(encoder.encode("data: "+JSON.stringify(event)+"\\n\\n"));void runGeneration(text=>emit({type:"delta",text})).then(saved=>{emit({type:"complete",message:saved});controller.enqueue(encoder.encode("data: [DONE]\\n\\n"));controller.close();}).catch(error=>{emit({type:"error",message:error instanceof Error?error.message:"AI generation failed"});controller.close();});}});
+      const h=new Headers(headers);h.set("content-type","text/event-stream; charset=utf-8");h.set("cache-control","no-cache, no-transform");h.set("x-accel-buffering","no");
+      return new Response(body,{status:200,headers:h});
+    }
+    return json(await runGeneration(),200,headers);
   }
   return json({detail:"Not found"},404,headers);
 }
